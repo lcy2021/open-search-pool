@@ -22,6 +22,9 @@ def test_admin_dashboard_routes_are_mounted(monkeypatch):
     assert "/api/test" in paths
     assert "/api/keys" in paths
     assert "/api/health/providers" in paths
+    assert "/api/system/status" in paths
+    assert "系统状态" in DASHBOARD
+    assert "go('health',this)" in DASHBOARD
     assert "Provider 健康" in DASHBOARD
     assert "onclick=\\"go('health',this)\\""
 
