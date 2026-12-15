@@ -31,31 +31,36 @@ class SearchPool:
         self.sync_keys()
 
     def sync_keys(self) -> None:
+        """Synchronize key fingerprints; secret values remain in environment variables only."""
         database.initialize()
         with database.connect() as conn:
             for provider in self.providers:
-                for key in settings.keys_for(provider):
+                configured = settings.keys_for(provider)
+                conn.execute("UPDATE api_keys SET enabled=0,key_value='' WHERE provider=?", (provider,))
+                for key in configured:
                     digest = hashlib.sha256(key.encode()).hexdigest()
                     conn.execute(
-                        "INSERT OR IGNORE INTO api_keys(provider,key_hash,key_value) VALUES(?,?,?)",
-                        (provider, digest, key),
+                        "INSERT OR IGNORE INTO api_keys(provider,key_hash,key_value) VALUES(?,?, '')",
+                        (provider, digest),
                     )
                     conn.execute(
-                        "UPDATE api_keys SET enabled=1 WHERE provider=? AND key_hash=?",
+                        "UPDATE api_keys SET enabled=1,key_value='' WHERE provider=? AND key_hash=?",
                         (provider, digest),
                     )
 
     def _keys(self, provider: str) -> list[KeyRecord]:
         now = time.time()
+        configured = {hashlib.sha256(v.encode()).hexdigest(): v for v in settings.keys_for(provider)}
         with database.connect() as conn:
             rows = conn.execute(
-                """SELECT id,provider,key_value,cooldown_until,consecutive_failures
+                """SELECT id,provider,key_hash,cooldown_until,consecutive_failures
                    FROM api_keys WHERE provider=? AND enabled=1 ORDER BY id""",
                 (provider,),
             ).fetchall()
         records = [
-            KeyRecord(r["id"], r["provider"], r["key_value"], r["cooldown_until"], r["consecutive_failures"])
-            for r in rows
+            KeyRecord(r["id"], r["provider"], configured[r["key_hash"]],
+                      r["cooldown_until"], r["consecutive_failures"])
+            for r in rows if r["key_hash"] in configured
         ]
         ready = [k for k in records if k.cooldown_until is None or k.cooldown_until <= now]
         if not ready:
@@ -68,9 +73,9 @@ class SearchPool:
         with database.connect() as conn:
             rows = conn.execute(
                 """SELECT provider, COUNT(*) total,
-                   SUM(CASE WHEN enabled=1 AND (cooldown_until IS NULL OR cooldown_until<=?) THEN 1 ELSE 0 END) ready,
+                   SUM(CASE WHEN cooldown_until IS NULL OR cooldown_until<=? THEN 1 ELSE 0 END) ready,
                    SUM(total_requests) requests, SUM(total_errors) errors
-                   FROM api_keys GROUP BY provider""",
+                   FROM api_keys WHERE enabled=1 GROUP BY provider""",
                 (time.time(),),
             ).fetchall()
         return [dict(row) for row in rows]
@@ -89,19 +94,14 @@ class SearchPool:
                 started = time.monotonic()
                 try:
                     result = await self.providers[name].search(key.value, query, max_results, **options)
-                    self._record(
-                        key, success=True,
-                        latency_ms=int((time.monotonic() - started) * 1000),
-                        query=query,
-                    )
+                    self._record(key, True, int((time.monotonic() - started) * 1000), query)
                     return result
                 except ProviderError as exc:
                     errors.append(f"{name}: {exc}")
                     cooldown = settings.key_cooldown_seconds if exc.quota_exhausted or exc.retryable else 86400
                     self._record(
-                        key, success=False, cooldown=cooldown,
-                        latency_ms=int((time.monotonic() - started) * 1000),
-                        query=query, error_type=type(exc).__name__,
+                        key, False, int((time.monotonic() - started) * 1000),
+                        query, cooldown, type(exc).__name__,
                     )
                     logger.warning("%s search attempt failed (%s)", name, type(exc).__name__)
         raise RuntimeError("All search attempts failed: " + "; ".join(errors[-8:]))
