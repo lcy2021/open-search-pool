@@ -1,18 +1,18 @@
 # Open Search Pool
 
-A free-first, provider-agnostic web search API. It combines pooled commercial provider keys with reusable metasearch software for no-key fallback.
+A free-first, provider-agnostic web search API with pooled provider credentials, automatic failover, PostgreSQL persistence and Redis caching.
 
-## Core features
+## Features
 
 - Unified FastAPI endpoint: `POST /v1/search`.
-- Multiple Tavily and Brave keys with database-coordinated rotation across workers, cooldowns and automatic failover.
-- Request-level routing modes: `free_first`, `paid_first`, `free_only` and `paid_only`.
-- Free fallback adapters: DDGS and optional operator-managed SearXNG.
-- PostgreSQL is the durable source of truth for provider key state, developer API keys, daily usage and request logs.
-- Redis provides TTL search caching, concurrent identical-request coalescing and atomic rolling-window per-minute rate limiting.
-- Developer API keys are stored as SHA-256 hashes; raw keys are shown only once.
-- Optional secured SQLAdmin dashboard.
-- Docker Compose runs PostgreSQL 16, Redis 7 and the API with persistent data volumes and health checks.
+- Multiple Tavily and Brave keys, stored encrypted in PostgreSQL and rotated across workers.
+- Admin dashboard at `/admin`: overview, provider management, online request testing, analytics and request logs.
+- Provider keys can be added, enabled, disabled and deleted in the dashboard; raw keys are never shown again.
+- Routing strategies: `free_first`, `paid_first`, `free_only`, `paid_only`.
+- Free fallback adapters: DDGS and optional SearXNG.
+- PostgreSQL stores provider credentials, developer API keys, usage and request logs.
+- Redis provides TTL search caching, request coalescing and atomic rolling-window rate limiting.
+- Docker Compose runs PostgreSQL 16, Redis 7 and the API with persistent volumes.
 
 > Free metasearch is not guaranteed unlimited. Upstream engines may rate-limit, block automated traffic, change availability or impose terms.
 
@@ -20,11 +20,12 @@ A free-first, provider-agnostic web search API. It combines pooled commercial pr
 
 ```bash
 cp .env.example .env
-# Set POSTGRES_PASSWORD to a long random value.
-# Set DATABASE_URL to use the same password.
-# Add TAVILY_API_KEYS and/or BRAVE_API_KEYS if available.
+# Set POSTGRES_PASSWORD and DATABASE_URL to matching strong credentials.
+# Set ADMIN_USERNAME, ADMIN_PASSWORD and ADMIN_SECRET_KEY.
 docker compose up --build -d
 ```
+
+Open the admin console at http://localhost:8000/admin. Sign in with the admin credentials, then open **服务商 & Keys** to add Tavily or Brave API keys. Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
 
 Check readiness:
 
@@ -34,7 +35,7 @@ curl http://localhost:8000/health/ready
 curl http://localhost:8000/v1/providers
 ```
 
-Open http://localhost:8000/docs for the interactive API reference. The Compose service waits for PostgreSQL and Redis health checks before starting.
+The interactive API reference is at http://localhost:8000/docs.
 
 ## Search API
 
@@ -46,13 +47,13 @@ Open http://localhost:8000/docs for the interactive API reference. The Compose s
 
 Optional fields: `provider` (`auto`, `tavily`, `brave`, `ddgs`, `searxng`), `strategy` (`free_first`, `paid_first`, `free_only`, `paid_only`), `search_depth` (`basic` or `advanced`), and `use_cache`.
 
-When `provider=auto`, `free_first` (the default) tries DDGS and SearXNG before Tavily and Brave. `paid_first` reverses that order. `free_only` never calls paid providers; `paid_only` never calls free providers. An explicitly selected `provider` overrides the strategy. The service tries available keys for each paid provider before falling through to the next provider. A key is temporarily cooled down after quota, authentication or transient failures. Set `MAX_RETRIES_PER_PROVIDER=0` to try all available keys for that provider; a positive value caps the number of key attempts.
+When `provider=auto`, `free_first` tries DDGS and SearXNG before Tavily and Brave. `paid_first` reverses that order. `free_only` never calls paid providers; `paid_only` never calls free providers. An explicitly selected provider overrides the strategy. The service tries available keys for each paid provider before falling through to the next provider. Keys are cooled down after quota, authentication or transient failures.
 
-Redis caches successful search results for `CACHE_TTL_SECONDS`. Concurrent requests for the same normalized request briefly wait for the first request to populate the cache. If cache operations fail, live search continues without caching. Redis remains required for authenticated per-minute rate limiting; the service fails closed with HTTP 503 if the limiter is unavailable.
+Redis caches successful search results for `CACHE_TTL_SECONDS`. Redis remains required for authenticated per-minute rate limiting; the service fails closed with HTTP 503 if the limiter is unavailable.
 
 ## Developer API keys and quotas
 
-Set `ADMIN_API_TOKEN` and issue a key:
+Set `ADMIN_API_TOKEN` and issue a developer key:
 
 ```bash
 curl -X POST http://localhost:8000/v1/admin/keys \
@@ -70,37 +71,37 @@ curl -X POST http://localhost:8000/v1/search \
   -d '{"query":"open source AI frameworks"}'
 ```
 
-`GET /v1/usage` reports daily usage from PostgreSQL and current rolling-minute usage from Redis. Limits of zero mean unlimited. Every search request consumes quota, including cache hits and upstream failures. Daily quota checks and ledger writes are serialized with a PostgreSQL row lock. Per-minute limits use an atomic Redis Lua script.
-
-## Health and operations
-
-- `GET /health/live`: process liveness; does not depend on data services.
-- `GET /health/ready`: readiness check for PostgreSQL and Redis.
-- `GET /health`: compatibility health endpoint (same dependency checks as readiness).
-- `GET /v1/providers`: provider availability and usage counters.
-
-Redis is configured with a 256 MB memory cap and `noeviction` so rate-limit keys are not silently evicted under memory pressure. If Redis runs out of memory, cache writes are skipped and rate-limited requests fail closed rather than bypassing limits.
+`GET /v1/usage` reports daily usage from PostgreSQL and current rolling-minute usage from Redis. Limits of zero mean unlimited.
 
 ## Admin dashboard
 
-The optional SQLAdmin dashboard is mounted at `/admin` only when `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access. Provider secrets and developer key hashes are not exposed as editable secrets.
+The dashboard includes:
+- **Overview:** request volume, success rate, average latency, ready key count, request trends and provider distribution.
+- **Request testing:** send a search request from the browser and inspect the JSON response, selected provider and latency.
+- **Provider keys:** add, enable, disable and delete Tavily/Brave credentials.
+- **Reports:** request/error trends, provider success rates and error type distribution.
+- **Request logs:** filter by provider and status. Raw search queries are not stored; logs contain SHA-256 query hashes.
+
+The admin console is available only when `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access.
 
 ## Configuration
 
-See `.env.example`. Important settings:
+See `.env.example`. Provider API keys are no longer configured in environment variables; add them in the dashboard.
 
+Important settings:
 - `DATABASE_URL`: PostgreSQL connection string.
 - `REDIS_URL`: Redis connection string.
 - `POSTGRES_PASSWORD`: Compose PostgreSQL password; use the same password in `DATABASE_URL`.
+- `ADMIN_SECRET_KEY`: stable secret used for dashboard sessions and provider-key encryption. Back it up securely and do not rotate it without re-encrypting stored keys.
 - `CACHE_TTL_SECONDS`: Redis search-cache lifetime; zero disables search caching.
-- `REQUEST_LOG_RETENTION_DAYS`: retain provider request logs for this many days (default 30).
+- `REQUEST_LOG_RETENTION_DAYS`: request-log retention (default 30).
 - `REQUIRE_API_KEY`: keep true on public deployments.
 
-Keep `.env` private and never commit credentials. PostgreSQL and Redis data are persisted in named Docker volumes. Back up PostgreSQL; Redis is an operational cache/rate-limit store, not the durable usage ledger.
+Keep `.env` private. PostgreSQL and Redis data are persisted in named Docker volumes. Back up PostgreSQL; Redis is an operational cache/rate-limit store, not the durable usage ledger.
 
 ## Development
 
-For local development outside Docker, start PostgreSQL and Redis and set host-reachable URLs, for example `DATABASE_URL=postgresql://search_pool:password@localhost:5432/search_pool` and `REDIS_URL=redis://localhost:6379/0`. Then:
+Start PostgreSQL and Redis and set host-reachable URLs, then:
 
 ```bash
 python -m venv .venv
@@ -110,7 +111,7 @@ uvicorn app.main:app --reload
 pytest
 ```
 
-PostgreSQL integration tests are skipped unless `TEST_DATABASE_URL` points to a disposable test database. The API and auth integration tests truncate tables, so never point this variable at production data.
+PostgreSQL integration tests are skipped unless `TEST_DATABASE_URL` points to a disposable test database. Never point it at production data.
 
 ## License
 
