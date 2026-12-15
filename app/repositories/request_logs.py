@@ -1,6 +1,7 @@
 """Repository operations for request history, analytics and retention."""
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from app.models import RequestLog
 
@@ -80,9 +81,7 @@ class RequestLogRepository:
         return [dict(row) for row in rows]
 
     def provider_health_since(self, session: Session, since: float) -> list[dict]:
-        last_error = func.array_agg(RequestLog.error_type.order_by(RequestLog.created_at.desc())).filter(
-            RequestLog.status == "error"
-        )[1]
+        last_error = func.array_agg(aggregate_order_by(RequestLog.error_type, RequestLog.created_at.desc())).filter(\n            RequestLog.status == "error"\n        )[1]
         rows = session.execute(
             select(
                 RequestLog.provider,
