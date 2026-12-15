@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.admin import mount_admin
+from app.admin import DASHBOARD, mount_admin
 from app.config import settings
 
 
@@ -21,6 +21,9 @@ def test_admin_dashboard_routes_are_mounted(monkeypatch):
     assert "/" in paths
     assert "/api/test" in paths
     assert "/api/keys" in paths
+    assert "/api/health/providers" in paths
+    assert "Provider 健康" in DASHBOARD
+    assert "onclick=\\"go('health',this)\\""
 
 
 def test_provider_keys_are_encrypted_and_masked(monkeypatch):
