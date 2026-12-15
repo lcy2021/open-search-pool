@@ -75,6 +75,27 @@ async def test_pool_uses_free_provider_without_api_keys(monkeypatch):
     assert status["errors"] == 0
 
 
+@pytest.mark.asyncio
+async def test_free_first_does_not_reserve_paid_keys_when_free_search_succeeds(monkeypatch):
+    reset_database(monkeypatch)
+    add_key("tavily", "paid-key")
+    monkeypatch.setattr(settings, "ddgs_enabled", True)
+    monkeypatch.setattr(settings, "searxng_base_url", "")
+    pool = SearchPool()
+    pool.sync_keys()
+    pool.providers["ddgs"] = FakeFreeProvider()
+
+    result = await pool.search("free first", 3, strategy="free_first")
+
+    assert result.provider == "ddgs"
+    with database.connect() as conn:
+        row = conn.execute(
+            "SELECT last_used_at,total_requests FROM api_keys WHERE provider='tavily'"
+        ).fetchone()
+    assert row["last_used_at"] is None
+    assert row["total_requests"] == 0
+
+
 def test_sync_does_not_overwrite_admin_key_state(monkeypatch):
     reset_database(monkeypatch)
     add_key("tavily", "disabled-key", enabled=False)
