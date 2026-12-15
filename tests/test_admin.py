@@ -17,9 +17,9 @@ def test_admin_dashboard_routes_are_mounted(monkeypatch):
     app = FastAPI()
     mount_admin(app, object())
     paths = {route.path for route in app.routes}
-    assert "/admin" in paths
-    assert "/admin/api/test" in paths
-    assert "/admin/api/keys" in paths
+    assert "/" in paths
+    assert "/api/test" in paths
+    assert "/api/keys" in paths
 
 
 def test_provider_keys_are_encrypted_and_masked(monkeypatch):
