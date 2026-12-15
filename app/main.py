@@ -2,10 +2,19 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from app.admin import mount_admin
+from app.auth import (
+    authenticate_client,
+    consume_quota,
+    create_client_key,
+    list_client_keys,
+    revoke_client_key,
+    verify_admin_token,
+)
 from app.cache import TTLCache
 from app.config import settings
 from app.database import initialize
@@ -14,6 +23,7 @@ from app.pool import SearchPool
 logging.basicConfig(level=settings.log_level.upper())
 pool = SearchPool()
 cache = TTLCache(settings.cache_ttl_seconds, settings.cache_max_items)
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @asynccontextmanager
@@ -25,8 +35,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    description="A unified web search API with pooled API keys and free metasearch fallback.",
-    version="0.2.0",
+    description="A unified web search API with pooled provider keys and developer quotas.",
+    version="0.3.0",
     lifespan=lifespan,
 )
 
@@ -39,9 +49,28 @@ class SearchRequest(BaseModel):
     use_cache: bool = True
 
 
+class CreateKeyRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    daily_limit: int = Field(default=settings.default_daily_limit, ge=0, le=10_000_000)
+    rate_limit_per_minute: int = Field(
+        default=settings.default_rate_limit_per_minute, ge=0, le=100_000
+    )
+
+
+async def get_client_id(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> int | None:
+    raw_key = credentials.credentials if credentials else None
+    return authenticate_client(raw_key)
+
+
+def require_admin(x_admin_token: str | None = Header(default=None, alias="X-Admin-Token")):
+    verify_admin_token(x_admin_token)
+
+
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "open-search-pool"}
+    return {"status": "ok", "service": "open-search-pool", "version": "0.3.0"}
 
 
 @app.get("/v1/providers")
@@ -49,8 +78,36 @@ async def providers():
     return {"providers": pool.status()}
 
 
+@app.post("/v1/admin/keys", dependencies=[Depends(require_admin)])
+async def issue_api_key(request: CreateKeyRequest):
+    raw_key, metadata = create_client_key(
+        request.name, request.daily_limit, request.rate_limit_per_minute
+    )
+    return {
+        "api_key": raw_key,
+        "warning": "This key is shown only once. Store it securely; it cannot be retrieved later.",
+        "client": metadata,
+    }
+
+
+@app.get("/v1/admin/keys", dependencies=[Depends(require_admin)])
+async def get_api_keys():
+    return {"keys": list_client_keys()}
+
+
+@app.delete("/v1/admin/keys/{client_id}", dependencies=[Depends(require_admin)])
+async def delete_api_key(client_id: int):
+    if not revoke_client_key(client_id):
+        raise HTTPException(status_code=404, detail="API key not found.")
+    return {"revoked": True, "id": client_id}
+
+
 @app.post("/v1/search")
-async def search(request: SearchRequest):
+async def search(
+    request: SearchRequest,
+    client_id: int | None = Depends(get_client_id),
+):
+    consume_quota(client_id)
     cache_payload = request.model_dump(exclude={"use_cache"})
     cache_key = cache.make_key(cache_payload)
     if request.use_cache:
