@@ -86,30 +86,49 @@ class SearchPool:
         return ready[cursor:] + ready[:cursor]
 
     def status(self) -> list[dict]:
+        now = time.time()
         with database.connect() as conn:
-            rows = conn.execute(
-                """SELECT provider, COUNT(*) total,
-                   SUM(CASE WHEN cooldown_until IS NULL OR cooldown_until<=%s THEN 1 ELSE 0 END) ready,
-                   SUM(total_requests) requests, SUM(total_errors) errors
+            key_rows = conn.execute(
+                """SELECT provider, COUNT(*) AS total,
+                   SUM(CASE WHEN cooldown_until IS NULL OR cooldown_until<=%s THEN 1 ELSE 0 END) AS ready,
+                   COALESCE(SUM(total_requests),0) AS requests,
+                   COALESCE(SUM(total_errors),0) AS errors
                    FROM api_keys WHERE enabled=TRUE GROUP BY provider""",
-                (time.time(),),
+                (now,),
             ).fetchall()
-        statuses = {row["provider"]: dict(row) for row in rows}
-        for name, provider in self.providers.items():
-            if not getattr(provider, "requires_api_key", True):
-                with database.connect() as conn:
-                    usage = conn.execute(
-                        """SELECT COUNT(*) requests,
-                           SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) errors
-                           FROM request_logs WHERE provider=%s""",
-                        (name,),
-                    ).fetchone()
-                statuses.setdefault(name, {
-                    "provider": name, "total": 0, "ready": 1,
-                    "requests": usage["requests"] or 0, "errors": usage["errors"] or 0,
-                })
-        return list(statuses.values())
+            log_rows = conn.execute(
+                """SELECT provider, COUNT(*) AS requests,
+                   COUNT(*) FILTER (WHERE status='error') AS errors
+                   FROM request_logs GROUP BY provider"""
+            ).fetchall()
 
+        statuses = {
+            row["provider"]: {
+                "provider": row["provider"],
+                "total": int(row["total"]),
+                "ready": int(row["ready"] or 0),
+                "requests": int(row["requests"]),
+                "errors": int(row["errors"]),
+            }
+            for row in key_rows
+        }
+        free_usage = {row["provider"]: row for row in log_rows}
+        for name, implementation in self.providers.items():
+            if getattr(implementation, "requires_api_key", True):
+                statuses.setdefault(name, {
+                    "provider": name, "total": 0, "ready": 0,
+                    "requests": 0, "errors": 0,
+                })
+            else:
+                usage = free_usage.get(name)
+                statuses[name] = {
+                    "provider": name,
+                    "total": 0,
+                    "ready": 1,
+                    "requests": int(usage["requests"]) if usage else 0,
+                    "errors": int(usage["errors"]) if usage else 0,
+                }
+        return [statuses[name] for name in self.providers]
     async def search(self, query: str, max_results: int, provider: str = "auto", **options) -> SearchResponse:
         order = [provider] if provider != "auto" else ["tavily", "brave", "ddgs", "searxng"]
         candidates: dict[str, list[KeyRecord | None]] = {}
@@ -149,8 +168,11 @@ class SearchPool:
                     else:
                         self._record_free(name, True, latency_ms, query)
                     return result
-                except ProviderError as exc:
-                    errors.append(f"{name}: {exc}")
+                except Exception as caught:
+                    exc = caught if isinstance(caught, ProviderError) else ProviderError(
+                        f"{name} adapter raised {type(caught).__name__}"
+                    )
+                    errors.append(f"{name}: {type(exc).__name__}")
                     latency_ms = int((time.monotonic() - started) * 1000)
                     if key:
                         if exc.retry_after_seconds is not None:
@@ -166,8 +188,11 @@ class SearchPool:
                         )
                     else:
                         self._record_free(name, False, latency_ms, query, type(exc).__name__)
-                    logger.warning("%s search attempt failed (%s)", name, type(exc).__name__)
-        raise RuntimeError("All search attempts failed: " + "; ".join(errors[-8:]))
+                    logger.warning(
+                        "%s search attempt failed (%s)", name, type(exc).__name__,
+                        exc_info=not isinstance(caught, ProviderError),
+                    )
+        raise RuntimeError("All configured search attempts failed: " + "; ".join(errors[-8:]))
 
     @staticmethod
     def _record_free(
