@@ -28,6 +28,21 @@ class ApiKeyRecord(Base):
     total_errors: Mapped[int] = mapped_column(Integer)
 
 
+class ApiClientRecord(Base):
+    __tablename__ = "api_clients"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+    key_hash: Mapped[str] = mapped_column(String)
+    key_prefix: Mapped[str] = mapped_column(String)
+    is_active: Mapped[bool] = mapped_column(Boolean)
+    daily_limit: Mapped[int] = mapped_column(Integer)
+    rate_limit_per_minute: Mapped[int] = mapped_column(Integer)
+    total_requests: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[float] = mapped_column(Float)
+    last_used_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
 class RequestLogRecord(Base):
     __tablename__ = "request_logs"
 
@@ -84,6 +99,34 @@ class ApiKeyAdmin(ModelView, model=ApiKeyRecord):
     can_view_details = True
 
 
+class ApiClientAdmin(ModelView, model=ApiClientRecord):
+    name = "Developer API Key"
+    name_plural = "Developer API Keys"
+    column_list = [
+        ApiClientRecord.id,
+        ApiClientRecord.name,
+        ApiClientRecord.key_prefix,
+        ApiClientRecord.is_active,
+        ApiClientRecord.daily_limit,
+        ApiClientRecord.rate_limit_per_minute,
+        ApiClientRecord.total_requests,
+        ApiClientRecord.created_at,
+        ApiClientRecord.last_used_at,
+    ]
+    column_searchable_list = [ApiClientRecord.name, ApiClientRecord.key_prefix]
+    form_columns = [
+        ApiClientRecord.name,
+        ApiClientRecord.is_active,
+        ApiClientRecord.daily_limit,
+        ApiClientRecord.rate_limit_per_minute,
+    ]
+    column_details_list = column_list
+    column_export_list = column_list
+    can_create = False
+    can_delete = False
+    can_view_details = True
+
+
 class RequestLogAdmin(ModelView, model=RequestLogRecord):
     name = "Request Log"
     name_plural = "Request Logs"
@@ -121,5 +164,6 @@ def mount_admin(app) -> Admin | None:
         authentication_backend=AdminAuth(secret_key=settings.admin_secret_key),
     )
     admin.add_view(ApiKeyAdmin)
+    admin.add_view(ApiClientAdmin)
     admin.add_view(RequestLogAdmin)
     return admin
