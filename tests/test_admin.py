@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.admin import mount_admin
+from app.admin_api import mount_admin
 from app.config import settings
 
 
@@ -28,7 +28,7 @@ def test_admin_dashboard_routes_are_mounted(monkeypatch):
 
 
 def test_provider_keys_are_encrypted_and_masked(monkeypatch):
-    from app.admin import encrypt_provider_key, decrypt_provider_key
+    from app.admin_api import encrypt_provider_key, decrypt_provider_key
     monkeypatch.setattr(settings, "admin_secret_key", "a-long-test-secret")
     encrypted = encrypt_provider_key("tavily-secret-value")
     assert encrypted != "tavily-secret-value"
