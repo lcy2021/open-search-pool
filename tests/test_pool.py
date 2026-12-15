@@ -129,3 +129,25 @@ async def test_metrics_write_failure_does_not_repeat_successful_search(monkeypat
     result = await pool.search("once only", 1, provider="tavily")
     assert result.results[0].title == "Success"
     assert provider.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_free_only_strategy_never_calls_paid_providers(monkeypatch):
+    reset_database(monkeypatch)
+    monkeypatch.setattr(settings, "tavily_api_keys", "configured-paid-key")
+    monkeypatch.setattr(settings, "brave_api_keys", "")
+    monkeypatch.setattr(settings, "ddgs_enabled", True)
+    monkeypatch.setattr(settings, "searxng_base_url", "")
+    pool = SearchPool()
+    pool.sync_keys()
+    pool.providers["ddgs"] = FakeFreeProvider()
+
+    class PaidProviderMustNotRun:
+        name = "tavily"
+
+        async def search(self, *args, **kwargs):
+            raise AssertionError("paid provider must not be called in free_only mode")
+
+    pool.providers["tavily"] = PaidProviderMustNotRun()
+    result = await pool.search("free only", 2, strategy="free_only")
+    assert result.provider == "ddgs"
