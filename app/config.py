@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,15 +20,15 @@ class Settings(BaseSettings):
     admin_secret_key: str = ""
     admin_api_token: str = ""
     require_api_key: bool = True
-    default_daily_limit: int = 1000
-    default_rate_limit_per_minute: int = 60
-    request_timeout_seconds: float = 20.0
-    rate_limit_cooldown_seconds: int = 300
-    quota_cooldown_seconds: int = 3600
-    auth_failure_cooldown_seconds: int = 86400
-    max_retries_per_provider: int = 0
-    cache_ttl_seconds: int = 300
-    cache_max_items: int = 1000
+    default_daily_limit: int = Field(default=1000, ge=0)
+    default_rate_limit_per_minute: int = Field(default=60, ge=0)
+    request_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
+    rate_limit_cooldown_seconds: int = Field(default=300, ge=1)
+    quota_cooldown_seconds: int = Field(default=3600, ge=1)
+    auth_failure_cooldown_seconds: int = Field(default=86400, ge=1)
+    max_retries_per_provider: int = Field(default=0, ge=0)
+    cache_ttl_seconds: int = Field(default=300, ge=0)
+    cache_max_items: int = Field(default=1000, ge=0)
     log_level: str = "INFO"
 
     def keys_for(self, provider: str) -> list[str]:
