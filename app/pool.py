@@ -162,7 +162,9 @@ class SearchPool:
                 candidates[name] = [None]
 
         if not any(candidates.values()):
-            raise RuntimeError("No available API keys or search providers. Configure provider keys or enable DDGS.")
+            raise RuntimeError(
+                "No available API keys or search providers. Configure provider keys or enable DDGS."
+            )
 
         errors: list[str] = []
         for name in order:
@@ -182,36 +184,50 @@ class SearchPool:
                     result = await implementation.search(
                         key.value if key else "", query, max_results, **options
                     )
-                    latency_ms = int((time.monotonic() - started) * 1000)
-                    if key:
-                        await run_in_threadpool(self._record, key, True, latency_ms, query)
-                    else:
-                        await run_in_threadpool(self._record_free, name, True, latency_ms, query)
-                    return result
                 except Exception as caught:
                     exc = caught if isinstance(caught, ProviderError) else ProviderError(
                         f"{name} adapter raised {type(caught).__name__}"
                     )
                     errors.append(f"{name}: {type(exc).__name__}")
                     latency_ms = int((time.monotonic() - started) * 1000)
-                    if key:
-                        if exc.retry_after_seconds is not None:
-                            cooldown = exc.retry_after_seconds
-                        elif exc.quota_exhausted:
-                            cooldown = settings.quota_cooldown_seconds
-                        elif exc.retryable:
-                            cooldown = settings.rate_limit_cooldown_seconds
+                    try:
+                        if key:
+                            if exc.retry_after_seconds is not None:
+                                cooldown = exc.retry_after_seconds
+                            elif exc.quota_exhausted:
+                                cooldown = settings.quota_cooldown_seconds
+                            elif exc.retryable:
+                                cooldown = settings.rate_limit_cooldown_seconds
+                            else:
+                                cooldown = settings.auth_failure_cooldown_seconds
+                            await run_in_threadpool(
+                                self._record, key, False, latency_ms, query,
+                                cooldown, type(exc).__name__,
+                            )
                         else:
-                            cooldown = settings.auth_failure_cooldown_seconds
-                        await run_in_threadpool(
-                            self._record, key, False, latency_ms, query, cooldown, type(exc).__name__,
-                        )
-                    else:
-                        await run_in_threadpool(self._record_free, name, False, latency_ms, query, type(exc).__name__)
+                            await run_in_threadpool(
+                                self._record_free, name, False, latency_ms, query,
+                                type(exc).__name__,
+                            )
+                    except Exception:
+                        logger.exception("Could not persist provider failure metrics")
                     logger.warning(
                         "%s search attempt failed (%s)", name, type(exc).__name__,
                         exc_info=not isinstance(caught, ProviderError),
                     )
+                    continue
+
+                latency_ms = int((time.monotonic() - started) * 1000)
+                try:
+                    if key:
+                        await run_in_threadpool(self._record, key, True, latency_ms, query)
+                    else:
+                        await run_in_threadpool(self._record_free, name, True, latency_ms, query)
+                except Exception:
+                    # A metrics write failure must not repeat a successful billable upstream call.
+                    logger.exception("Could not persist successful provider metrics")
+                return result
+
         raise RuntimeError("All configured search attempts failed: " + "; ".join(errors[-8:]))
 
     @staticmethod
