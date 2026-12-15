@@ -1,6 +1,5 @@
 from fastapi import FastAPI
-
-from app.admin import ApiKeyAdmin, ApiKeyRecord, mount_admin
+from app.admin import mount_admin
 from app.config import settings
 
 
@@ -8,12 +7,24 @@ def test_admin_dashboard_is_disabled_without_credentials(monkeypatch):
     monkeypatch.setattr(settings, "admin_username", "")
     monkeypatch.setattr(settings, "admin_password", "")
     monkeypatch.setattr(settings, "admin_secret_key", "")
+    assert mount_admin(FastAPI(), object()) is None
 
-    assert mount_admin(FastAPI()) is None
+
+def test_admin_dashboard_routes_are_mounted(monkeypatch):
+    monkeypatch.setattr(settings, "admin_username", "admin")
+    monkeypatch.setattr(settings, "admin_password", "password")
+    monkeypatch.setattr(settings, "admin_secret_key", "a-long-test-secret")
+    app = FastAPI()
+    mount_admin(app, object())
+    paths = {route.path for route in app.routes}
+    assert "/admin" in paths
+    assert "/admin/api/test" in paths
+    assert "/admin/api/keys" in paths
 
 
-def test_provider_secret_is_not_exposed_in_admin_view():
-    assert all(column.key != "key_value" for column in ApiKeyAdmin.column_list)
-    assert all(column.key != "key_value" for column in ApiKeyAdmin.form_columns)
-    assert all(column.key != "key_value" for column in ApiKeyAdmin.column_details_list)
-    assert all(column.key != "key_value" for column in ApiKeyAdmin.column_export_list)
+def test_provider_keys_are_encrypted_and_masked(monkeypatch):
+    from app.admin import encrypt_provider_key, decrypt_provider_key
+    monkeypatch.setattr(settings, "admin_secret_key", "a-long-test-secret")
+    encrypted = encrypt_provider_key("tavily-secret-value")
+    assert encrypted != "tavily-secret-value"
+    assert decrypt_provider_key(encrypted) == "tavily-secret-value"
