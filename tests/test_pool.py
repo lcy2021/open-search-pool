@@ -1,8 +1,21 @@
+import hashlib
+import os
+
 import pytest
 
+from app import database
 from app.config import settings
 from app.pool import SearchPool
 from app.providers.base import ProviderError, SearchResponse, SearchResult
+
+pytestmark = pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="Set TEST_DATABASE_URL to run PostgreSQL integration tests.")
+
+
+def reset_database(monkeypatch):
+    monkeypatch.setattr(settings, "database_url", os.environ["TEST_DATABASE_URL"])
+    database.initialize()
+    with database.connect() as conn:
+        conn.execute("TRUNCATE api_usage, api_clients, api_keys, request_logs RESTART IDENTITY CASCADE")
 
 
 class FakeProvider:
@@ -11,24 +24,19 @@ class FakeProvider:
     async def search(self, api_key, query, max_results, **options):
         if api_key == "bad-key":
             raise ProviderError("quota reached", quota_exhausted=True)
-        return SearchResponse(
-            provider=self.name,
-            query=query,
-            results=[SearchResult(title="Example", url="https://example.com")],
-        )
+        return SearchResponse(provider=self.name, query=query, results=[SearchResult(title="Example", url="https://example.com")])
 
 
 @pytest.mark.asyncio
-async def test_pool_fails_over_to_next_key(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "database_path", str(tmp_path / "pool.db"))
+async def test_pool_fails_over_to_next_key(monkeypatch):
+    reset_database(monkeypatch)
     monkeypatch.setattr(settings, "tavily_api_keys", "bad-key,good-key")
     monkeypatch.setattr(settings, "brave_api_keys", "")
     monkeypatch.setattr(settings, "max_retries_per_provider", 5)
     pool = SearchPool()
+    pool.sync_keys()
     pool.providers["tavily"] = FakeProvider()
-
     result = await pool.search("test query", 3, provider="tavily")
-
     assert result.provider == "tavily"
     assert result.results[0].title == "Example"
     status = pool.status()
@@ -43,25 +51,20 @@ class FakeFreeProvider:
 
     async def search(self, api_key, query, max_results, **options):
         assert api_key == ""
-        return SearchResponse(
-            provider=self.name,
-            query=query,
-            results=[SearchResult(title="Free result", url="https://example.org")],
-        )
+        return SearchResponse(provider=self.name, query=query, results=[SearchResult(title="Free result", url="https://example.org")])
 
 
 @pytest.mark.asyncio
-async def test_pool_uses_free_provider_without_api_keys(tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "database_path", str(tmp_path / "free-pool.db"))
+async def test_pool_uses_free_provider_without_api_keys(monkeypatch):
+    reset_database(monkeypatch)
     monkeypatch.setattr(settings, "tavily_api_keys", "")
     monkeypatch.setattr(settings, "brave_api_keys", "")
     monkeypatch.setattr(settings, "ddgs_enabled", True)
     monkeypatch.setattr(settings, "searxng_base_url", "")
     pool = SearchPool()
+    pool.sync_keys()
     pool.providers["ddgs"] = FakeFreeProvider()
-
     result = await pool.search("free search", 3, provider="auto")
-
     assert result.provider == "ddgs"
     assert result.results[0].title == "Free result"
     status = pool.status()[0]
@@ -70,23 +73,14 @@ async def test_pool_uses_free_provider_without_api_keys(tmp_path, monkeypatch):
     assert status["errors"] == 0
 
 
-def test_sync_preserves_admin_disabled_key(tmp_path, monkeypatch):
-    import hashlib
-
-    from app import database
-
-    monkeypatch.setattr(settings, "database_path", str(tmp_path / "admin-key.db"))
+def test_sync_preserves_admin_disabled_key(monkeypatch):
+    reset_database(monkeypatch)
     monkeypatch.setattr(settings, "tavily_api_keys", "admin-disabled-key")
     monkeypatch.setattr(settings, "brave_api_keys", "")
     pool = SearchPool()
-    digest = hashlib.sha256(b"admin-disabled-key").hexdigest()
-
-    with database.connect() as conn:
-        conn.execute(
-            "UPDATE api_keys SET enabled=0 WHERE provider='tavily' AND key_hash=?",
-            (digest,),
-        )
-
     pool.sync_keys()
-
+    digest = hashlib.sha256(b"admin-disabled-key").hexdigest()
+    with database.connect() as conn:
+        conn.execute("UPDATE api_keys SET enabled=FALSE WHERE provider='tavily' AND key_hash=%s", (digest,))
+    pool.sync_keys()
     assert pool._keys("tavily") == []
