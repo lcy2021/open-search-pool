@@ -19,7 +19,7 @@ class Base(DeclarativeBase):
 class ApiKey(Base):
     __tablename__ = "api_keys"
     __table_args__ = (
-        UniqueConstraint("provider", "key_hash"),
+        UniqueConstraint("provider", "key_hash", name="uq_api_keys_provider_key_hash"),
         Index(
             "idx_api_keys_provider_ready",
             "provider",
