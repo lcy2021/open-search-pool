@@ -94,3 +94,29 @@ def test_liveness_does_not_depend_on_data_services(client):
     response = client.get("/health/live")
     assert response.status_code == 200
     assert response.json()["status"] == "alive"
+
+
+def test_search_uses_redis_cache_on_repeat(client, monkeypatch):
+    from app.main import pool
+    from app.providers.base import SearchResponse, SearchResult
+
+    monkeypatch.setattr(settings, "require_api_key", False)
+    calls = {"count": 0}
+
+    async def fake_search(query, max_results, provider="auto", **options):
+        calls["count"] += 1
+        return SearchResponse(
+            provider="ddgs",
+            query=query,
+            results=[SearchResult(title="Cached example", url="https://example.com")],
+        )
+
+    monkeypatch.setattr(pool, "search", fake_search)
+    first = client.post("/v1/search", json={"query": "same search"})
+    second = client.post("/v1/search", json={"query": "same search"})
+
+    assert first.status_code == 200
+    assert first.json()["cached"] is False
+    assert second.status_code == 200
+    assert second.json()["cached"] is True
+    assert calls["count"] == 1

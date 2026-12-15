@@ -10,6 +10,7 @@ from app.providers.brave import BraveProvider
 from app.providers.ddgs import DDGSProvider
 from app.providers.tavily import TavilyProvider
 from app.providers.searxng import SearXNGProvider
+from starlette.concurrency import run_in_threadpool
 
 logger = logging.getLogger(__name__)
 
@@ -148,20 +149,36 @@ class SearchPool:
                     "errors": int(usage["errors"]) if usage else 0,
                 }
         return [statuses[name] for name in self.providers]
-    async def search(self, query: str, max_results: int, provider: str = "auto", **options) -> SearchResponse:
-        order = [provider] if provider != "auto" else ["tavily", "brave", "ddgs", "searxng"]
+    async def search(
+        self, query: str, max_results: int, provider: str = "auto",
+        strategy: str = "free_first", **options,
+    ) -> SearchResponse:
+        if provider != "auto":
+            order = [provider]
+        elif strategy == "free_first":
+            order = ["ddgs", "searxng", "tavily", "brave"]
+        elif strategy == "paid_first":
+            order = ["tavily", "brave", "ddgs", "searxng"]
+        elif strategy == "free_only":
+            order = ["ddgs", "searxng"]
+        elif strategy == "paid_only":
+            order = ["tavily", "brave"]
+        else:
+            raise ValueError("Unsupported routing strategy.")
         candidates: dict[str, list[KeyRecord | None]] = {}
         for name in order:
             implementation = self.providers.get(name)
             if implementation is None:
                 candidates[name] = []
             elif getattr(implementation, "requires_api_key", True):
-                candidates[name] = self._keys(name)
+                candidates[name] = await run_in_threadpool(self._keys, name)
             else:
                 candidates[name] = [None]
 
         if not any(candidates.values()):
-            raise RuntimeError("No available API keys or search providers. Configure provider keys or enable DDGS.")
+            raise RuntimeError(
+                "No available API keys or search providers. Configure provider keys or enable DDGS."
+            )
 
         errors: list[str] = []
         for name in order:
@@ -181,36 +198,50 @@ class SearchPool:
                     result = await implementation.search(
                         key.value if key else "", query, max_results, **options
                     )
-                    latency_ms = int((time.monotonic() - started) * 1000)
-                    if key:
-                        self._record(key, True, latency_ms, query)
-                    else:
-                        self._record_free(name, True, latency_ms, query)
-                    return result
                 except Exception as caught:
                     exc = caught if isinstance(caught, ProviderError) else ProviderError(
                         f"{name} adapter raised {type(caught).__name__}"
                     )
                     errors.append(f"{name}: {type(exc).__name__}")
                     latency_ms = int((time.monotonic() - started) * 1000)
-                    if key:
-                        if exc.retry_after_seconds is not None:
-                            cooldown = exc.retry_after_seconds
-                        elif exc.quota_exhausted:
-                            cooldown = settings.quota_cooldown_seconds
-                        elif exc.retryable:
-                            cooldown = settings.rate_limit_cooldown_seconds
+                    try:
+                        if key:
+                            if exc.retry_after_seconds is not None:
+                                cooldown = exc.retry_after_seconds
+                            elif exc.quota_exhausted:
+                                cooldown = settings.quota_cooldown_seconds
+                            elif exc.retryable:
+                                cooldown = settings.rate_limit_cooldown_seconds
+                            else:
+                                cooldown = settings.auth_failure_cooldown_seconds
+                            await run_in_threadpool(
+                                self._record, key, False, latency_ms, query,
+                                cooldown, type(exc).__name__,
+                            )
                         else:
-                            cooldown = settings.auth_failure_cooldown_seconds
-                        self._record(
-                            key, False, latency_ms, query, cooldown, type(exc).__name__,
-                        )
-                    else:
-                        self._record_free(name, False, latency_ms, query, type(exc).__name__)
+                            await run_in_threadpool(
+                                self._record_free, name, False, latency_ms, query,
+                                type(exc).__name__,
+                            )
+                    except Exception:
+                        logger.exception("Could not persist provider failure metrics")
                     logger.warning(
                         "%s search attempt failed (%s)", name, type(exc).__name__,
                         exc_info=not isinstance(caught, ProviderError),
                     )
+                    continue
+
+                latency_ms = int((time.monotonic() - started) * 1000)
+                try:
+                    if key:
+                        await run_in_threadpool(self._record, key, True, latency_ms, query)
+                    else:
+                        await run_in_threadpool(self._record_free, name, True, latency_ms, query)
+                except Exception:
+                    # A metrics write failure must not repeat a successful billable upstream call.
+                    logger.exception("Could not persist successful provider metrics")
+                return result
+
         raise RuntimeError("All configured search attempts failed: " + "; ".join(errors[-8:]))
 
     @staticmethod
@@ -229,6 +260,10 @@ class SearchPool:
                     provider, digest, "success" if success else "error",
                     latency_ms, now, error_type,
                 ),
+            )
+            conn.execute(
+                "DELETE FROM request_logs WHERE created_at < %s",
+                (now - settings.request_log_retention_days * 86400,),
             )
 
     @staticmethod
@@ -256,4 +291,8 @@ class SearchPool:
                    (provider,key_id,query_hash,status,latency_ms,created_at,error_type)
                    VALUES(%s,%s,%s,%s,%s,%s,%s)""",
                 (key.provider, key.id, digest, "success" if success else "error", latency_ms, now, error_type),
+            )
+            conn.execute(
+                "DELETE FROM request_logs WHERE created_at < %s",
+                (now - settings.request_log_retention_days * 86400,),
             )

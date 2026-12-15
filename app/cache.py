@@ -1,6 +1,5 @@
 import hashlib
 import json
-import math
 import time
 import uuid
 
@@ -31,7 +30,7 @@ class RedisCache:
         return make_cache_key(payload)
 
     def get(self, key: str) -> dict | None:
-        value = self.client.get(f"search-cache:{key}")
+        value = self.client.get(f"search-cache:v1:{key}")
         return json.loads(value) if value else None
 
     def set(self, key: str, value: dict) -> None:
@@ -44,7 +43,7 @@ class RedisCache:
         )
 
     def acquire_lock(self, key: str, token: str, ttl_seconds: int = 30) -> bool:
-        return bool(self.client.set(f"search-lock:{key}", token, nx=True, ex=ttl_seconds))
+        return bool(self.client.set(f"search-lock:v1:{key}", token, nx=True, ex=ttl_seconds))
 
     def release_lock(self, key: str, token: str) -> None:
         script = """
@@ -88,7 +87,7 @@ class RedisRateLimiter:
             return 0
         now_ms = int(time.time() * 1000)
         result = self.client.eval(
-            self._SCRIPT, 1, f"rate-limit:{client_id}", now_ms, 60_000, limit,
+            self._SCRIPT, 1, f"rate-limit:v1:{client_id}", now_ms, 60_000, limit,
             f"{now_ms}:{uuid.uuid4().hex}",
         )
         if int(result[0]) == 0:
