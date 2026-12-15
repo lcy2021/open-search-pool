@@ -6,7 +6,7 @@ A free-first, provider-agnostic web search API with pooled provider credentials,
 
 - Unified FastAPI endpoint: `POST /v1/search`.
 - Multiple Tavily and Brave keys, stored encrypted in PostgreSQL and rotated across workers.
-- Admin dashboard at `/admin`: overview, provider management, online request testing, analytics and request logs.
+- Admin dashboard at `/`: overview, provider management, online request testing, analytics and request logs.
 - Provider keys can be added, enabled, disabled and deleted in the dashboard; raw keys are never shown again.
 - Routing strategies: `free_first`, `paid_first`, `free_only`, `paid_only`.
 - Free fallback adapters: DDGS and optional SearXNG.
@@ -25,7 +25,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Open the admin console at http://localhost:8000/admin. Sign in with the admin credentials, then open **服务商 & Keys** to add Tavily or Brave API keys. Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
+Open the admin console at http://localhost:8000/. Sign in with the admin credentials, then open **服务商 & Keys** to add Tavily or Brave API keys. Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
 
 Check readiness:
 
@@ -82,7 +82,7 @@ The dashboard includes:
 - **Reports:** request/error trends, provider success rates and error type distribution.
 - **Request logs:** filter by provider and status. Raw search queries are not stored; logs contain SHA-256 query hashes.
 
-The admin console is available only when `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access.
+Dashboard routes: `/` (dashboard/login), `/login`, `/logout`, and `/api/*` for dashboard APIs.\n\nThe admin console is available only when `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access.
 
 ## Configuration
 
