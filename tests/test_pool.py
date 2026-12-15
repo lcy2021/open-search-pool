@@ -84,3 +84,16 @@ def test_sync_preserves_admin_disabled_key(monkeypatch):
         conn.execute("UPDATE api_keys SET enabled=FALSE WHERE provider='tavily' AND key_hash=%s", (digest,))
     pool.sync_keys()
     assert pool._keys("tavily") == []
+
+
+def test_provider_keys_rotate_across_sequential_reservations(monkeypatch):
+    reset_database(monkeypatch)
+    monkeypatch.setattr(settings, "tavily_api_keys", "key-one,key-two")
+    monkeypatch.setattr(settings, "brave_api_keys", "")
+    pool = SearchPool()
+    pool.sync_keys()
+
+    first = pool._keys("tavily")
+    second = pool._keys("tavily")
+    assert first[0].value == "key-one"
+    assert second[0].value == "key-two"
