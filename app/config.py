@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     rate_limit_cooldown_seconds: int = 300
     quota_cooldown_seconds: int = 3600
     auth_failure_cooldown_seconds: int = 86400
-    max_retries_per_provider: int = 2
+    max_retries_per_provider: int = 0
     cache_ttl_seconds: int = 300
     cache_max_items: int = 1000
     log_level: str = "INFO"
