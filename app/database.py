@@ -9,6 +9,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Connection, Engine, URL
 from sqlalchemy.engine.url import make_url
+from sqlalchemy.orm import Session
 
 from app.config import settings
 
@@ -73,6 +74,14 @@ def connect():
     """Yield a pooled connection; commit on success and roll back on errors."""
     with get_engine().begin() as connection:
         yield _ConnectionAdapter(connection)
+
+
+@contextmanager
+def session_scope():
+    """Yield an ORM Session with atomic commit/rollback semantics."""
+    with Session(get_engine()) as session:
+        with session.begin():
+            yield session
 
 
 def initialize() -> None:
