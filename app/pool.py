@@ -44,15 +44,22 @@ class SearchPool:
         with database.connect() as conn:
             for provider in ("tavily", "brave"):
                 configured = settings.keys_for(provider)
-                conn.execute("UPDATE api_keys SET enabled=0,key_value='' WHERE provider=?", (provider,))
+                configured_hashes = {hashlib.sha256(key.encode()).hexdigest() for key in configured}
+                conn.execute("UPDATE api_keys SET key_value='' WHERE provider=?", (provider,))
+                existing = conn.execute(
+                    "SELECT key_hash FROM api_keys WHERE provider=?", (provider,)
+                ).fetchall()
+                for row in existing:
+                    if row["key_hash"] not in configured_hashes:
+                        conn.execute(
+                            "UPDATE api_keys SET enabled=0 WHERE provider=? AND key_hash=?",
+                            (provider, row["key_hash"]),
+                        )
                 for key in configured:
                     digest = hashlib.sha256(key.encode()).hexdigest()
+                    # New keys use the table default (enabled); existing admin choices persist.
                     conn.execute(
                         "INSERT OR IGNORE INTO api_keys(provider,key_hash,key_value) VALUES(?,?, '')",
-                        (provider, digest),
-                    )
-                    conn.execute(
-                        "UPDATE api_keys SET enabled=1,key_value='' WHERE provider=? AND key_hash=?",
                         (provider, digest),
                     )
 
