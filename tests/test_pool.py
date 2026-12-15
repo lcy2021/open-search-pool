@@ -35,3 +35,33 @@ async def test_pool_fails_over_to_next_key(tmp_path, monkeypatch):
     assert status[0]["total"] == 2
     assert status[0]["requests"] == 2
     assert status[0]["errors"] == 1
+
+
+class FakeFreeProvider:
+    name = "ddgs"
+    requires_api_key = False
+
+    async def search(self, api_key, query, max_results, **options):
+        assert api_key == ""
+        return SearchResponse(
+            provider=self.name,
+            query=query,
+            results=[SearchResult(title="Free result", url="https://example.org")],
+        )
+
+
+@pytest.mark.asyncio
+async def test_pool_uses_free_provider_without_api_keys(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "free-pool.db"))
+    monkeypatch.setattr(settings, "tavily_api_keys", "")
+    monkeypatch.setattr(settings, "brave_api_keys", "")
+    monkeypatch.setattr(settings, "ddgs_enabled", True)
+    monkeypatch.setattr(settings, "searxng_base_url", "")
+    pool = SearchPool()
+    pool.providers["ddgs"] = FakeFreeProvider()
+
+    result = await pool.search("free search", 3, provider="auto")
+
+    assert result.provider == "ddgs"
+    assert result.results[0].title == "Free result"
+    assert pool.status()[0]["provider"] == "ddgs"
