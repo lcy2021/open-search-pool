@@ -31,8 +31,8 @@ class TavilyProvider:
             raise ProviderError("Tavily key rejected", retryable=False)
         if response.status_code == 429:
             raise ProviderError(
-                "Tavily rate limit or quota reached",
-                quota_exhausted=True,
+                "Tavily rate limited the request",
+                quota_exhausted=("quota" in response.text.lower() or "credits exhausted" in response.text.lower()),
                 retry_after_seconds=retry_after_seconds(response.headers.get("Retry-After")),
             )
         if response.status_code >= 500:
