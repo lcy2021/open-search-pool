@@ -11,6 +11,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import database
 from app.config import settings
+from app.repositories.provider_keys import provider_key_repository
 
 
 def _cipher() -> Fernet:
@@ -126,10 +127,9 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
     @router.get("/api/keys")
     async def list_keys(request: Request):
         _authenticated(request)
-        with database.connect() as conn:
-            rows = conn.execute("""SELECT id,provider,key_hash,enabled,last_used_at,total_requests,
-                total_errors,cooldown_until,consecutive_failures FROM api_keys ORDER BY provider,id""").fetchall()
-        return {"keys": [dict(x) for x in rows]}
+        with database.session_scope() as session:
+            rows = provider_key_repository.list_all(session)
+        return {"keys": rows}
 
     @router.post("/api/keys")
     async def create_key(request: Request, body: ProviderKeyCreate):
@@ -137,33 +137,28 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
         value = body.key.strip()
         digest = hashlib.sha256(value.encode()).hexdigest()
         encrypted = encrypt_provider_key(value)
-        with database.connect() as conn:
-            existing = conn.execute("SELECT id FROM api_keys WHERE provider=%s AND key_hash=%s",
-                                    (body.provider, digest)).fetchone()
-            if existing:
-                conn.execute("""UPDATE api_keys SET key_value=%s,enabled=TRUE,cooldown_until=NULL,
-                    consecutive_failures=0 WHERE id=%s""", (encrypted, existing["id"]))
-                return {"id": existing["id"], "updated": True}
-            row = conn.execute("""INSERT INTO api_keys(provider,key_hash,key_value,enabled)
-                VALUES(%s,%s,%s,TRUE) RETURNING id""", (body.provider, digest, encrypted)).fetchone()
-        return {"id": row["id"], "created": True}
+        with database.session_scope() as session:
+            key_id, updated = provider_key_repository.create_or_update(
+                session, provider=body.provider, key_hash=digest,
+                encrypted_value=encrypted,
+            )
+        return {"id": key_id, "updated": True} if updated else {"id": key_id, "created": True}
 
     @router.patch("/api/keys/{key_id}")
     async def update_key(request: Request, key_id: int, body: ProviderKeyUpdate):
         _authenticated(request)
-        with database.connect() as conn:
-            row = conn.execute("UPDATE api_keys SET enabled=%s WHERE id=%s RETURNING id",
-                               (body.enabled, key_id)).fetchone()
-        if not row:
+        with database.session_scope() as session:
+            updated = provider_key_repository.set_enabled(session, key_id, body.enabled)
+        if not updated:
             raise HTTPException(status_code=404, detail="Provider key not found.")
         return {"updated": True, "id": key_id}
 
     @router.delete("/api/keys/{key_id}")
     async def delete_key(request: Request, key_id: int):
         _authenticated(request)
-        with database.connect() as conn:
-            row = conn.execute("DELETE FROM api_keys WHERE id=%s RETURNING id", (key_id,)).fetchone()
-        if not row:
+        with database.session_scope() as session:
+            deleted = provider_key_repository.delete(session, key_id)
+        if not deleted:
             raise HTTPException(status_code=404, detail="Provider key not found.")
         return {"deleted": True, "id": key_id}
 
