@@ -87,7 +87,7 @@ class AdminSearchRequest(BaseModel):
 
 
 
-def mount_admin(app: FastAPI, pool) -> APIRouter | None:
+def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
     if not all((settings.admin_username, settings.admin_password, settings.admin_secret_key)):
         return None
     app.add_middleware(SessionMiddleware, secret_key=settings.admin_secret_key,
@@ -144,8 +144,17 @@ def mount_admin(app: FastAPI, pool) -> APIRouter | None:
             if name not in {p["provider"] for p in providers}:
                 providers.append({"provider": name, "requests": 0, "errors": 0,
                     "total_keys": int(x["total_keys"]), "ready_keys": int(x["ready_keys"])})
+        cache_hits = cache_misses = 0
+        if cache is not None:
+            try:
+                cache_hits = int(cache.client.get("osp:metrics:cache_hits") or 0)
+                cache_misses = int(cache.client.get("osp:metrics:cache_misses") or 0)
+            except Exception:
+                pass
+        cache_total = cache_hits + cache_misses
         return {"total": int(summary["total"]), "success": int(summary["success"]),
-            "errors": int(summary["errors"]), "avg_latency_ms": float(summary["avg_latency_ms"]),
+            "errors": int(summary["errors"]), "cache_hits": cache_hits, "cache_misses": cache_misses,
+            "cache_hit_rate": round(cache_hits / cache_total * 100, 1) if cache_total else 0, "avg_latency_ms": float(summary["avg_latency_ms"]),
             "total_keys": sum(int(x["total_keys"]) for x in key_rows),
             "ready_keys": sum(int(x["ready_keys"]) for x in key_rows), "providers": providers,
             "trend": [{"label": x["bucket"].strftime("%H:%M" if hours == 24 else "%m-%d"),
