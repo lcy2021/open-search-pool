@@ -5,29 +5,26 @@ A free-first, provider-agnostic search API. It combines API-key rotation for com
 ## Features
 
 - Unified FastAPI endpoint: `POST /v1/search`.
-- Multiple API keys per provider with round-robin scheduling.
-- Automatic failover across Tavily, Brave, DDGS and an optional SearXNG instance.
-- **DDGS integration**: uses the maintained [ddgs](https://github.com/deedy5/ddgs) Python metasearch library; no API key required.
-- **SearXNG integration**: connect your own [SearXNG](https://github.com/searxng/searxng) instance over its JSON search API.
-- Provider-aware cooldowns, including `Retry-After` support for HTTP 429 responses.
-- SQLite persistence for API-key fingerprints, key state and request usage. Raw provider keys are never stored.
-- In-memory TTL cache, health endpoint and provider status endpoint.
-- Optional secured management dashboard powered by SQLAdmin (provider-key state, developer keys and request logs).
-- Developer API keys are stored as SHA-256 hashes; per-key daily quotas and per-minute rate limits are enforced in SQLite.
-- Docker-ready; no paid dependency required to run the core service.
+- Multiple API keys per provider with round-robin scheduling and automatic failover across Tavily, Brave, DDGS and optional SearXNG.
+- PostgreSQL is the durable source of truth for provider keys, developer API keys, quotas, usage records and request logs.
+- Redis provides expiring search-result caching and atomic rolling-window per-minute rate limiting.
+- Developer API keys are stored as SHA-256 hashes; raw client keys are shown only once.
+- Optional secured SQLAdmin dashboard.
+- Docker Compose includes PostgreSQL 16 and Redis 7 with persistent volumes and health checks.
 
-> Free metasearch is not a guaranteed unlimited service. Upstream engines may rate-limit, block automated traffic, change availability or impose their own terms. For reliable production workloads, operate your own SearXNG instance and/or configure API providers.
+> Free metasearch is not guaranteed unlimited. Upstream engines may rate-limit, block automated traffic, change availability or impose terms.
 
 ## Quick start
 
 ```bash
 cp .env.example .env
+# Set POSTGRES_PASSWORD to a long random value.
+# Set DATABASE_URL to use the same password.
 # Add TAVILY_API_KEYS and/or BRAVE_API_KEYS if available.
-# DDGS is enabled by default and can run without API keys.
-docker compose up --build
+docker compose up --build -d
 ```
 
-Open http://localhost:8000/docs. By default, developer API authentication is required. Set `ADMIN_API_TOKEN` in `.env`, then issue your first client key using the admin endpoint below.
+Open http://localhost:8000/docs. The service waits for PostgreSQL and Redis health checks before starting. Both services use persistent Docker volumes.
 
 ## Search API
 
@@ -37,74 +34,55 @@ Open http://localhost:8000/docs. By default, developer API authentication is req
 {"query":"open source search engines","max_results":5}
 ```
 
-Optional request fields:
+Optional fields: `provider` (`auto`, `tavily`, `brave`, `ddgs`, `searxng`), `search_depth` (`basic` or `advanced`), and `use_cache`.
 
-- `provider`: `auto` (default), `tavily`, `brave`, `ddgs`, `searxng`.
-- `search_depth`: `basic` or `advanced` (currently used by Tavily).
-- `use_cache`: enable or disable response caching.
-
-In `auto` mode, the service tries configured providers in this order: Tavily, Brave, DDGS, then SearXNG. Missing API-key providers are skipped. DDGS is enabled by default.
+In auto mode the service tries Tavily, Brave, DDGS, then SearXNG. Cache entries are stored in Redis with `CACHE_TTL_SECONDS` expiry.
 
 ## Developer API keys and quotas
 
-Set a separate random `ADMIN_API_TOKEN` in `.env` to protect key-management endpoints. Generate it with:
+Set `ADMIN_API_TOKEN` and issue a key:
 
 ```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-Create a client key (the raw key is returned only once):
-
-```bash
-curl -X POST http://localhost:8000/v1/admin/keys \\
-  -H "X-Admin-Token: YOUR_ADMIN_API_TOKEN" \\
-  -H "Content-Type: application/json" \\
+curl -X POST http://localhost:8000/v1/admin/keys \
+  -H "X-Admin-Token: YOUR_ADMIN_API_TOKEN" \
+  -H "Content-Type: application/json" \
   -d '{"name":"my-app","daily_limit":1000,"rate_limit_per_minute":60}'
 ```
 
-Use the returned key on every search request:
+Use the returned key:
 
 ```bash
-curl -X POST http://localhost:8000/v1/search \\
-  -H "Authorization: Bearer osp_YOUR_CLIENT_KEY" \\
-  -H "Content-Type: application/json" \\
+curl -X POST http://localhost:8000/v1/search \
+  -H "Authorization: Bearer osp_YOUR_CLIENT_KEY" \
+  -H "Content-Type: application/json" \
   -d '{"query":"open source AI frameworks"}'
 ```
 
-Manage keys with `GET /v1/admin/keys` and revoke one with `DELETE /v1/admin/keys/{id}`, both using `X-Admin-Token`. Limits of `0` mean unlimited. Defaults are 1,000 requests per UTC day and 60 requests per minute. Every API request consumes quota, including cache hits and requests that fail at an upstream provider. Developers can inspect their own current usage with `GET /v1/usage` using their Bearer API key. Set `REQUIRE_API_KEY=false` only for trusted local development; do not disable it on a public deployment.
-
-## SearXNG setup
-
-Run your own SearXNG instance and enable JSON output in its `settings.yml`:
-
-```yaml
-search:
-  formats:
-    - html
-    - json
-```
-
-Then set the base URL in `.env`:
-
-```env
-SEARXNG_BASE_URL=http://searxng:8080
-```
-
-The configured URL must be reachable from the Open Search Pool container. SearXNG's JSON format must be enabled or its API may return HTTP 403.
+`GET /v1/usage` reports daily usage from PostgreSQL and current rolling-minute usage from Redis. Limits of zero mean unlimited. Every request consumes quota, including cache hits and upstream failures. Daily quota enforcement and usage ledger writes are protected by PostgreSQL row-level transactions; the per-minute limiter uses an atomic Redis Lua script. Redis must be available for authenticated search requests.
 
 ## Admin dashboard
 
-The optional SQLAdmin dashboard is available at `/admin` only when all three settings are present: `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY`. Use a strong unique password and a long random session secret. If any setting is empty, the admin UI is not mounted. The dashboard never displays or edits provider API secrets or developer key hashes; provider secrets remain in environment variables and client keys are only shown once at creation. It can enable/disable configured key fingerprints, adjust cooldowns, and inspect request logs. Generate a session secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. In production, expose the admin only over HTTPS and restrict network access where possible.
+The optional SQLAdmin dashboard is mounted at `/admin` only when `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access. Provider secrets and developer key hashes are not exposed as editable secrets.
 
 ## Configuration
 
-See `.env.example` for all settings. API keys are comma-separated. Keep `.env` private; never commit credentials.
+See `.env.example`. Important settings:
+
+- `DATABASE_URL`: PostgreSQL connection string.
+- `REDIS_URL`: Redis connection string.
+- `POSTGRES_PASSWORD`: Compose PostgreSQL password; use the same password in `DATABASE_URL`.
+- `CACHE_TTL_SECONDS`: Redis search-cache lifetime.
+- `REQUIRE_API_KEY`: keep true on public deployments.
+
+Keep `.env` private and never commit credentials. PostgreSQL and Redis data are persisted in named Docker volumes. Back up PostgreSQL; Redis is an operational cache/rate-limit store, not the billing source of truth.
 
 ## Development
 
+Run PostgreSQL and Redis first, then:
+
 ```bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+source .venv/bin/activate
 pip install -e ".[dev]"
 uvicorn app.main:app --reload
 pytest
