@@ -43,7 +43,12 @@ class SearchPool:
         database.initialize()
 
     def _keys(self, provider: str) -> list[KeyRecord]:
-        """Load encrypted provider keys from PostgreSQL and reserve the least-recently-used key."""
+        """Load provider keys and atomically rotate the least-recently-used key.
+
+        Do not use SKIP LOCKED here: with a single configured key, a concurrent
+        request would otherwise see an empty result while the row is briefly locked.
+        Waiting for the row lock lets PostgreSQL serialize reservations instead.
+        """
         now = time.time()
         with database.connect() as conn:
             reserved = conn.execute(
@@ -51,7 +56,7 @@ class SearchPool:
                    WHERE provider=%s AND enabled=TRUE AND key_value<>''
                      AND (cooldown_until IS NULL OR cooldown_until<=%s)
                    ORDER BY last_used_at NULLS FIRST, id
-                   LIMIT 1 FOR UPDATE SKIP LOCKED""",
+                   LIMIT 1 FOR UPDATE""",
                 (provider, now),
             ).fetchone()
             if reserved is None:
