@@ -1,22 +1,27 @@
 # Open Search Pool
 
-A free-first, provider-agnostic search API that pools multiple API keys and automatically fails over when a key is exhausted, rate-limited, unhealthy, or temporarily unavailable.
+A free-first, provider-agnostic search API. It combines API-key rotation for commercial providers with reusable metasearch software for no-key fallback.
 
 ## Features
 
-- Unified FastAPI endpoint for web search.
-- Multiple keys per provider with round-robin scheduling.
-- Automatic failover on quota exhaustion, rate limits and transient provider errors.
-- SQLite persistence for key state and request usage.
-- Tavily and Brave Search adapters.
-- In-memory TTL cache, health endpoint, provider status endpoint.
+- Unified FastAPI endpoint: `POST /v1/search`.
+- Multiple API keys per provider with round-robin scheduling.
+- Automatic failover across Tavily, Brave, DDGS and an optional SearXNG instance.
+- **DDGS integration**: uses the maintained [ddgs](https://github.com/deedy5/ddgs) Python metasearch library; no API key required.
+- **SearXNG integration**: connect your own [SearXNG](https://github.com/searxng/searxng) instance over its JSON search API.
+- Provider-aware cooldowns, including `Retry-After` support for HTTP 429 responses.
+- SQLite persistence for API-key fingerprints, key state and request usage. Raw provider keys are never stored.
+- In-memory TTL cache, health endpoint and provider status endpoint.
 - Docker-ready; no paid dependency required to run the core service.
+
+> Free metasearch is not a guaranteed unlimited service. Upstream engines may rate-limit, block automated traffic, change availability or impose their own terms. For reliable production workloads, operate your own SearXNG instance and/or configure API providers.
 
 ## Quick start
 
 ```bash
 cp .env.example .env
-# Add TAVILY_API_KEYS and/or BRAVE_API_KEYS to .env
+# Add TAVILY_API_KEYS and/or BRAVE_API_KEYS if available.
+# DDGS is enabled by default and can run without API keys.
 docker compose up --build
 ```
 
@@ -30,13 +35,36 @@ Open http://localhost:8000/docs.
 {"query":"open source search engines","max_results":5}
 ```
 
-Optional request fields: `provider` (`auto`, `tavily`, `brave`), `search_depth` (`basic`, `advanced`), `freshness` (provider-dependent), and `use_cache`.
+Optional request fields:
 
-`GET /health` and `GET /v1/providers` expose service and pool status. Raw keys are never returned.
+- `provider`: `auto` (default), `tavily`, `brave`, `ddgs`, `searxng`.
+- `search_depth`: `basic` or `advanced` (currently used by Tavily).
+- `use_cache`: enable or disable response caching.
+
+In `auto` mode, the service tries configured providers in this order: Tavily, Brave, DDGS, then SearXNG. Missing API-key providers are skipped. DDGS is enabled by default.
+
+## SearXNG setup
+
+Run your own SearXNG instance and enable JSON output in its `settings.yml`:
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
+
+Then set the base URL in `.env`:
+
+```env
+SEARXNG_BASE_URL=http://searxng:8080
+```
+
+The configured URL must be reachable from the Open Search Pool container. SearXNG's JSON format must be enabled or its API may return HTTP 403.
 
 ## Configuration
 
-See `.env.example`. Keys are comma-separated. Keep `.env` private; never commit credentials.
+See `.env.example` for all settings. API keys are comma-separated. Keep `.env` private; never commit credentials.
 
 ## Development
 
