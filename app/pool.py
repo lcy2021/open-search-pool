@@ -69,7 +69,7 @@ class SearchPool:
         with database.connect() as conn:
             rows = conn.execute(
                 """SELECT id,provider,key_hash,cooldown_until,consecutive_failures
-                   FROM api_keys WHERE provider=%s AND enabled=1 ORDER BY id""",
+                   FROM api_keys WHERE provider=%s AND enabled=TRUE ORDER BY id""",
                 (provider,),
             ).fetchall()
         records = [
@@ -92,7 +92,7 @@ class SearchPool:
                 """SELECT provider, COUNT(*) total,
                    SUM(CASE WHEN cooldown_until IS NULL OR cooldown_until<=%s THEN 1 ELSE 0 END) ready,
                    SUM(total_requests) requests, SUM(total_errors) errors
-                   FROM api_keys WHERE enabled=1 GROUP BY provider""",
+                   FROM api_keys WHERE enabled=TRUE GROUP BY provider""",
                 (time.time(),),
             ).fetchall()
         statuses = {row["provider"]: dict(row) for row in rows}
