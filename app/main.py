@@ -29,6 +29,8 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if settings.environment.lower() == "production" and not settings.require_api_key:
+        raise RuntimeError("REQUIRE_API_KEY must be true in production.")
     initialize()
     cache.ping()
     pool.sync_keys()
