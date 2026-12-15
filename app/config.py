@@ -11,8 +11,13 @@ class Settings(BaseSettings):
     database_path: str = "./data/search_pool.db"
     tavily_api_keys: str = ""
     brave_api_keys: str = ""
+    ddgs_enabled: bool = True
+    searxng_base_url: str = ""
     request_timeout_seconds: float = 20.0
     key_cooldown_seconds: int = 60
+    rate_limit_cooldown_seconds: int = 300
+    quota_cooldown_seconds: int = 3600
+    auth_failure_cooldown_seconds: int = 86400
     max_retries_per_provider: int = 2
     cache_ttl_seconds: int = 300
     cache_max_items: int = 1000
