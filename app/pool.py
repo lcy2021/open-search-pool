@@ -35,7 +35,6 @@ class SearchPool:
             self.providers["searxng"] = SearXNGProvider(
                 settings.searxng_base_url, settings.request_timeout_seconds
             )
-        self._cursor: dict[str, int] = {}
 
     def sync_keys(self) -> None:
         """Synchronize key fingerprints; secret values remain in environment variables only."""
@@ -63,27 +62,47 @@ class SearchPool:
                     )
 
     def _keys(self, provider: str) -> list[KeyRecord]:
+        """Reserve the least-recently-used ready key across all app workers."""
         now = time.time()
-        configured = {hashlib.sha256(v.encode()).hexdigest(): v for v in settings.keys_for(provider)}
+        configured = {
+            hashlib.sha256(value.encode()).hexdigest(): value
+            for value in settings.keys_for(provider)
+        }
+        if not configured:
+            return []
+
         with database.connect() as conn:
+            reserved = conn.execute(
+                """SELECT id FROM api_keys
+                   WHERE provider=%s AND enabled=TRUE
+                     AND (cooldown_until IS NULL OR cooldown_until<=%s)
+                   ORDER BY last_used_at NULLS FIRST, id
+                   LIMIT 1 FOR UPDATE SKIP LOCKED""",
+                (provider, now),
+            ).fetchone()
+            if reserved is None:
+                return []
+            conn.execute(
+                "UPDATE api_keys SET last_used_at=%s WHERE id=%s",
+                (now, reserved["id"]),
+            )
             rows = conn.execute(
                 """SELECT id,provider,key_hash,cooldown_until,consecutive_failures
-                   FROM api_keys WHERE provider=%s AND enabled=TRUE ORDER BY id""",
-                (provider,),
+                   FROM api_keys
+                   WHERE provider=%s AND enabled=TRUE
+                     AND (cooldown_until IS NULL OR cooldown_until<=%s)
+                   ORDER BY CASE WHEN id=%s THEN 0 ELSE 1 END,
+                            last_used_at NULLS FIRST, id""",
+                (provider, now, reserved["id"]),
             ).fetchall()
-        records = [
+
+        return [
             KeyRecord(
-                r["id"], r["provider"], configured[r["key_hash"]],
-                r["cooldown_until"], r["consecutive_failures"],
+                row["id"], row["provider"], configured[row["key_hash"]],
+                row["cooldown_until"], row["consecutive_failures"],
             )
-            for r in rows if r["key_hash"] in configured
+            for row in rows if row["key_hash"] in configured
         ]
-        ready = [k for k in records if k.cooldown_until is None or k.cooldown_until <= now]
-        if not ready:
-            return []
-        cursor = self._cursor.get(provider, 0) % len(ready)
-        self._cursor[provider] = cursor + 1
-        return ready[cursor:] + ready[:cursor]
 
     def status(self) -> list[dict]:
         now = time.time()
