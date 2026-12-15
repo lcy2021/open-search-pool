@@ -55,3 +55,42 @@ def test_admin_can_issue_developer_key(client, monkeypatch):
     assert payload["api_key"].startswith("osp_")
     assert payload["client"]["daily_limit"] == 25
     assert "shown only once" in payload["warning"]
+
+
+def test_whitespace_query_is_rejected(client, monkeypatch):
+    monkeypatch.setattr(settings, "require_api_key", False)
+    response = client.post("/v1/search", json={"query": "   "})
+    assert response.status_code == 422
+
+
+def test_search_bypasses_unavailable_cache(client, monkeypatch):
+    from app.main import pool
+    from app.providers.base import SearchResponse, SearchResult
+
+    monkeypatch.setattr(settings, "require_api_key", False)
+
+    def cache_unavailable(*args, **kwargs):
+        raise ConnectionError("redis unavailable")
+
+    async def fake_search(query, max_results, provider="auto", **options):
+        return SearchResponse(
+            provider="ddgs",
+            query=query,
+            results=[SearchResult(title="Example", url="https://example.com")],
+        )
+
+    monkeypatch.setattr(cache, "get", cache_unavailable)
+    monkeypatch.setattr(cache, "set", cache_unavailable)
+    monkeypatch.setattr(pool, "search", fake_search)
+
+    response = client.post("/v1/search", json={"query": " resilient search "})
+    assert response.status_code == 200
+    assert response.json()["query"] == "resilient search"
+    assert response.json()["cached"] is False
+    assert response.json()["results"][0]["title"] == "Example"
+
+
+def test_liveness_does_not_depend_on_data_services(client):
+    response = client.get("/health/live")
+    assert response.status_code == 200
+    assert response.json()["status"] == "alive"
