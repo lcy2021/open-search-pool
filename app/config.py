@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     admin_username: str = ""
     admin_password: str = ""
     admin_secret_key: str = ""
+    admin_api_token: str = ""
+    require_api_key: bool = True
+    default_daily_limit: int = 1000
+    default_rate_limit_per_minute: int = 60
     request_timeout_seconds: float = 20.0
     rate_limit_cooldown_seconds: int = 300
     quota_cooldown_seconds: int = 3600
