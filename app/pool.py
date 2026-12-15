@@ -117,11 +117,10 @@ class SearchPool:
             implementation = self.providers.get(name)
             if implementation is None:
                 continue
+            requires_key = getattr(implementation, "requires_api_key", True)
             attempts = (
                 min(len(keys), settings.max_retries_per_provider)
-                if settings.max_retries_per_provider > 0 and getattr(implementation, "requires_api_key", True)
-                else len(keys)
-                if getattr(implementation, "requires_api_key", True)
+                if requires_key and settings.max_retries_per_provider > 0
                 else len(keys)
             )
             for key in keys[:attempts]:
