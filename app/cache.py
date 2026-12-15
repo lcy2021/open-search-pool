@@ -43,6 +43,18 @@ class RedisCache:
             ex=self.ttl,
         )
 
+    def acquire_lock(self, key: str, token: str, ttl_seconds: int = 30) -> bool:
+        return bool(self.client.set(f"search-lock:{key}", token, nx=True, ex=ttl_seconds))
+
+    def release_lock(self, key: str, token: str) -> None:
+        script = """
+        if redis.call('GET', KEYS[1]) == ARGV[1] then
+          return redis.call('DEL', KEYS[1])
+        end
+        return 0
+        """
+        self.client.eval(script, 1, f"search-lock:{key}", token)
+
     def ping(self) -> bool:
         return bool(self.client.ping())
 
