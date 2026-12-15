@@ -10,6 +10,7 @@ from app.providers.brave import BraveProvider
 from app.providers.ddgs import DDGSProvider
 from app.providers.tavily import TavilyProvider
 from app.providers.searxng import SearXNGProvider
+from starlette.concurrency import run_in_threadpool
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +157,7 @@ class SearchPool:
             if implementation is None:
                 candidates[name] = []
             elif getattr(implementation, "requires_api_key", True):
-                candidates[name] = self._keys(name)
+                candidates[name] = await run_in_threadpool(self._keys, name)
             else:
                 candidates[name] = [None]
 
@@ -183,9 +184,9 @@ class SearchPool:
                     )
                     latency_ms = int((time.monotonic() - started) * 1000)
                     if key:
-                        self._record(key, True, latency_ms, query)
+                        await run_in_threadpool(self._record, key, True, latency_ms, query)
                     else:
-                        self._record_free(name, True, latency_ms, query)
+                        await run_in_threadpool(self._record_free, name, True, latency_ms, query)
                     return result
                 except Exception as caught:
                     exc = caught if isinstance(caught, ProviderError) else ProviderError(
@@ -202,11 +203,11 @@ class SearchPool:
                             cooldown = settings.rate_limit_cooldown_seconds
                         else:
                             cooldown = settings.auth_failure_cooldown_seconds
-                        self._record(
-                            key, False, latency_ms, query, cooldown, type(exc).__name__,
+                        await run_in_threadpool(
+                            self._record, key, False, latency_ms, query, cooldown, type(exc).__name__,
                         )
                     else:
-                        self._record_free(name, False, latency_ms, query, type(exc).__name__)
+                        await run_in_threadpool(self._record_free, name, False, latency_ms, query, type(exc).__name__)
                     logger.warning(
                         "%s search attempt failed (%s)", name, type(exc).__name__,
                         exc_info=not isinstance(caught, ProviderError),
