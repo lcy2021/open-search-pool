@@ -27,7 +27,6 @@ class SearXNGProvider:
         if response.status_code == 429:
             raise ProviderError(
                 "SearXNG rate limited the request",
-                quota_exhausted=True,
                 retry_after_seconds=retry_after_seconds(response.headers.get("Retry-After")),
             )
         if response.status_code >= 500:
