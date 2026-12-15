@@ -25,7 +25,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Open the Next.js admin console at http://localhost:3622/. Sign in with the admin credentials, then open **Provider & Keys** to add Tavily or Brave API keys. The API and Swagger docs are available through the same gateway at http://localhost:3622/v1/ and http://localhost:3622/docs. Only port 3622 is published on the host; Nginx routes dashboard traffic to Next.js and API/health/docs traffic to FastAPI over the private Docker network. Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
+Open the Next.js admin console at http://localhost:3622/. Sign in with the admin credentials, then open **Provider & Keys** to add Tavily or Brave API keys. The API is available through the same gateway at http://localhost:3622/v1/search, and Swagger docs are at http://localhost:3622/docs. Only port 3622 is published on the host; Nginx routes dashboard traffic to Next.js and API/health/docs traffic to FastAPI over the private Docker network. Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
 
 Check readiness:
 
