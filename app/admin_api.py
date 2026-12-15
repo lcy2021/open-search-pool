@@ -197,9 +197,9 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
             started = time.monotonic()
             try:
                 if name == "postgres":
-                    from sqlalchemy import text
+                    from sqlalchemy import select
                     with check() as conn:
-                        conn.execute(text("SELECT 1"))
+                        conn.execute(select(1))
                 else:
                     if cache is None:
                         raise RuntimeError("Redis cache is not configured")

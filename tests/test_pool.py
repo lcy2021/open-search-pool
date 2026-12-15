@@ -1,46 +1,68 @@
+import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from sqlalchemy import delete, select
 
 from app import database
 from app.admin_api import encrypt_provider_key
 from app.config import settings
+from app.models import ApiClient, ApiKey, ApiUsage, RequestLog
 from app.pool import SearchPool
 from app.providers.base import ProviderError, SearchResponse, SearchResult
 
-pytestmark = pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="Set TEST_DATABASE_URL to run PostgreSQL integration tests.")
+pytestmark = pytest.mark.skipif(
+    not os.getenv("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to run PostgreSQL integration tests.",
+)
 
 
 def reset_database(monkeypatch):
     monkeypatch.setattr(settings, "database_url", os.environ["TEST_DATABASE_URL"])
     monkeypatch.setattr(settings, "admin_secret_key", "integration-test-secret")
     database.initialize()
-    with database.connect() as conn:
-        conn.execute("TRUNCATE api_usage, api_clients, api_keys, request_logs RESTART IDENTITY CASCADE")
+    with database.session_scope() as session:
+        session.execute(delete(ApiUsage))
+        session.execute(delete(ApiClient))
+        session.execute(delete(ApiKey))
+        session.execute(delete(RequestLog))
 
 
 def add_key(provider, value, enabled=True):
-    import hashlib
-    with database.connect() as conn:
-        conn.execute("INSERT INTO api_keys(provider,key_hash,key_value,enabled) VALUES(%s,%s,%s,%s)",
-            (provider, hashlib.sha256(value.encode()).hexdigest(), encrypt_provider_key(value), enabled))
+    with database.session_scope() as session:
+        session.add(ApiKey(
+            provider=provider,
+            key_hash=hashlib.sha256(value.encode()).hexdigest(),
+            key_value=encrypt_provider_key(value),
+            enabled=enabled,
+        ))
 
 
 class FakeProvider:
     name = "tavily"
+
     async def search(self, api_key, query, max_results, **options):
         if api_key == "bad-key":
             raise ProviderError("quota reached", quota_exhausted=True)
-        return SearchResponse(provider=self.name, query=query, results=[SearchResult(title="Example", url="https://example.com")])
+        return SearchResponse(
+            provider=self.name,
+            query=query,
+            results=[SearchResult(title="Example", url="https://example.com")],
+        )
 
 
 class FakeFreeProvider:
     name = "ddgs"
     requires_api_key = False
+
     async def search(self, api_key, query, max_results, **options):
         assert api_key == ""
-        return SearchResponse(provider=self.name, query=query, results=[SearchResult(title="Free result", url="https://example.org")])
+        return SearchResponse(
+            provider=self.name,
+            query=query,
+            results=[SearchResult(title="Free result", url="https://example.org")],
+        )
 
 
 @pytest.mark.asyncio
@@ -59,7 +81,6 @@ async def test_pool_fails_over_to_next_key(monkeypatch):
     assert status[0]["requests"] == 2
     assert status[0]["errors"] == 1
 
-    # The quota-exhausted key is cooled down and must not be selected again.
     second_result = await pool.search("test query again", 3, provider="tavily")
     assert second_result.results[0].title == "Example"
     status = pool.status()
@@ -95,12 +116,10 @@ async def test_free_first_does_not_reserve_paid_keys_when_free_search_succeeds(m
     result = await pool.search("free first", 3, strategy="free_first")
 
     assert result.provider == "ddgs"
-    with database.connect() as conn:
-        row = conn.execute(
-            "SELECT last_used_at,total_requests FROM api_keys WHERE provider='tavily'"
-        ).fetchone()
-    assert row["last_used_at"] is None
-    assert row["total_requests"] == 0
+    with database.session_scope() as session:
+        row = session.scalar(select(ApiKey).where(ApiKey.provider == "tavily"))
+        assert row.last_used_at is None
+        assert row.total_requests == 0
 
 
 def test_sync_does_not_overwrite_admin_key_state(monkeypatch):
@@ -157,16 +176,25 @@ async def test_metrics_write_failure_does_not_repeat_successful_search(monkeypat
     add_key("tavily", "only-key")
     pool = SearchPool()
     pool.sync_keys()
+
     class CountingProvider:
         name = "tavily"
         calls = 0
+
         async def search(self, api_key, query, max_results, **options):
             self.calls += 1
-            return SearchResponse(provider=self.name, query=query, results=[SearchResult(title="Success", url="https://example.com")])
+            return SearchResponse(
+                provider=self.name,
+                query=query,
+                results=[SearchResult(title="Success", url="https://example.com")],
+            )
+
     provider = CountingProvider()
     pool.providers["tavily"] = provider
+
     def fail_metrics(*args, **kwargs):
         raise RuntimeError("database metrics write failed")
+
     monkeypatch.setattr(pool, "_record", fail_metrics)
     result = await pool.search("once only", 1, provider="tavily")
     assert result.results[0].title == "Success"
@@ -182,10 +210,13 @@ async def test_free_only_strategy_never_calls_paid_providers(monkeypatch):
     pool = SearchPool()
     pool.sync_keys()
     pool.providers["ddgs"] = FakeFreeProvider()
+
     class PaidProviderMustNotRun:
         name = "tavily"
+
         async def search(self, *args, **kwargs):
             raise AssertionError("paid provider must not be called in free_only mode")
+
     pool.providers["tavily"] = PaidProviderMustNotRun()
     result = await pool.search("free only", 2, strategy="free_only")
     assert result.provider == "ddgs"

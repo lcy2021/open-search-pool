@@ -3,13 +3,18 @@ import os
 import fakeredis
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
 from app import database
 from app.cache import RedisRateLimiter
 from app.config import settings
 from app.main import app, cache, rate_limiter
+from app.models import ApiClient, ApiKey, ApiUsage, RequestLog
 
-pytestmark = pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="Set TEST_DATABASE_URL to run PostgreSQL API integration tests.")
+pytestmark = pytest.mark.skipif(
+    not os.getenv("TEST_DATABASE_URL"),
+    reason="Set TEST_DATABASE_URL to run PostgreSQL API integration tests.",
+)
 
 
 @pytest.fixture
@@ -19,8 +24,11 @@ def client(monkeypatch):
     monkeypatch.setattr(cache, "client", redis_client)
     monkeypatch.setattr(rate_limiter, "client", redis_client)
     database.initialize()
-    with database.connect() as conn:
-        conn.execute("TRUNCATE api_usage, api_clients, api_keys, request_logs RESTART IDENTITY CASCADE")
+    with database.session_scope() as session:
+        session.execute(delete(ApiUsage))
+        session.execute(delete(ApiClient))
+        session.execute(delete(ApiKey))
+        session.execute(delete(RequestLog))
     with TestClient(app) as test_client:
         yield test_client
 

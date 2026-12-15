@@ -1,5 +1,5 @@
 """Repository operations for provider credentials and rotation."""
-from sqlalchemy import case, delete, func, select, text, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.models import ApiKey
@@ -8,8 +8,7 @@ from app.models import ApiKey
 class ProviderKeyRepository:
     def reserve_and_list(self, session: Session, provider: str, now: float) -> list[dict]:
         session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:provider, 0))"),
-            {"provider": provider},
+            select(func.pg_advisory_xact_lock(func.hashtextextended(provider, 0)))
         )
         reserved = session.execute(
             select(ApiKey.id, ApiKey.last_used_at)

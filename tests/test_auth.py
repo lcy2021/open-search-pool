@@ -3,6 +3,7 @@ import os
 import fakeredis
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import delete, select
 
 from app import database
 from app.auth import (
@@ -11,6 +12,7 @@ from app.auth import (
 )
 from app.cache import RedisRateLimiter
 from app.config import settings
+from app.models import ApiClient, ApiKey, ApiUsage, RequestLog
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("TEST_DATABASE_URL"),
@@ -22,8 +24,11 @@ pytestmark = pytest.mark.skipif(
 def services(monkeypatch):
     monkeypatch.setattr(settings, "database_url", os.environ["TEST_DATABASE_URL"])
     database.initialize()
-    with database.connect() as conn:
-        conn.execute("TRUNCATE api_usage, api_clients, api_keys, request_logs RESTART IDENTITY CASCADE")
+    with database.session_scope() as session:
+        session.execute(delete(ApiUsage))
+        session.execute(delete(ApiClient))
+        session.execute(delete(ApiKey))
+        session.execute(delete(RequestLog))
     redis_client = fakeredis.FakeRedis(decode_responses=True)
     return RedisRateLimiter(redis_client)
 
@@ -32,12 +37,10 @@ def test_api_key_is_hashed_and_authenticates(services):
     raw_key, metadata = create_client_key("test-app", 10, 5)
     assert raw_key.startswith("osp_")
     assert authenticate_client(raw_key) == metadata["id"]
-    with database.connect() as conn:
-        row = conn.execute(
-            "SELECT key_hash,key_prefix FROM api_clients WHERE id=%s", (metadata["id"],)
-        ).fetchone()
-    assert row["key_hash"] != raw_key
-    assert row["key_prefix"] == raw_key[:12]
+    with database.session_scope() as session:
+        row = session.scalar(select(ApiClient).where(ApiClient.id == metadata["id"]))
+        assert row.key_hash != raw_key
+        assert row.key_prefix == raw_key[:12]
 
 
 def test_daily_quota_is_enforced(services):
