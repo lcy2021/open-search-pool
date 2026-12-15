@@ -59,6 +59,13 @@ async def test_pool_fails_over_to_next_key(monkeypatch):
     assert status[0]["requests"] == 2
     assert status[0]["errors"] == 1
 
+    # The quota-exhausted key is cooled down and must not be selected again.
+    second_result = await pool.search("test query again", 3, provider="tavily")
+    assert second_result.results[0].title == "Example"
+    status = pool.status()
+    assert status[0]["requests"] == 3
+    assert status[0]["errors"] == 1
+
 
 @pytest.mark.asyncio
 async def test_pool_uses_free_provider_without_api_keys(monkeypatch):
