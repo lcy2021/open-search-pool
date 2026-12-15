@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-search-pool"
-version = "0.3.0"
+version = "0.4.0"
 description = "A free-first, provider-agnostic pooled web search API with automatic failover"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,6 +17,8 @@ dependencies = [
   "ddgs>=9.0,<10.0",
   "sqladmin[auth]>=0.34,<0.35",
   "sqlalchemy>=2.0,<3.0",
+  "psycopg[binary]>=3.2,<4.0",
+  "redis>=5.0,<7.0",
 ]
 
 [project.optional-dependencies]
