@@ -1,7 +1,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool, text
+from sqlalchemy import engine_from_config, func, pool, select
 
 from app.models import Base
 
@@ -39,10 +39,7 @@ def run_migrations_online() -> None:
             # the lock-acquisition transaction before Alembic starts its own
             # migration transaction, otherwise closing the connection can
             # roll back the schema changes along with the lock operation.
-            connection.execute(
-                text("SELECT pg_advisory_lock(:lock_id)"),
-                {"lock_id": _MIGRATION_LOCK_ID},
-            )
+            connection.execute(select(func.pg_advisory_lock(_MIGRATION_LOCK_ID)))
             connection.commit()
             try:
                 context.configure(
@@ -55,10 +52,7 @@ def run_migrations_online() -> None:
             finally:
                 if connection.in_transaction():
                     connection.rollback()
-                connection.execute(
-                    text("SELECT pg_advisory_unlock(:lock_id)"),
-                    {"lock_id": _MIGRATION_LOCK_ID},
-                )
+                connection.execute(select(func.pg_advisory_unlock(_MIGRATION_LOCK_ID)))
                 connection.commit()
     finally:
         connectable.dispose()
