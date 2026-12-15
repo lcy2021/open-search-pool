@@ -6,7 +6,18 @@ services:
     env_file:
       - .env
     depends_on:
-      postgres:
+      dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    ports:
+      - "3000:3000"
+    depends_on:
+      open-search-pool:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
