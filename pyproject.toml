@@ -17,6 +17,7 @@ dependencies = [
   "ddgs>=9.0,<10.0",
   "cryptography>=43.0,<46.0",
   "python-multipart>=0.0.9,<1.0",
+  "itsdangerous>=2.2,<3.0",
   "psycopg[binary]>=3.2,<4.0",
   "redis>=5.0,<7.0",
 ]
