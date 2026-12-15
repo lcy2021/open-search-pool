@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.admin_api import mount_admin
+from app.admin_api import mount_admin_api
 from app.config import settings
 
 
@@ -7,7 +7,7 @@ def test_admin_dashboard_is_disabled_without_credentials(monkeypatch):
     monkeypatch.setattr(settings, "admin_username", "")
     monkeypatch.setattr(settings, "admin_password", "")
     monkeypatch.setattr(settings, "admin_secret_key", "")
-    assert mount_admin(FastAPI(), object()) is None
+    assert mount_admin_api(FastAPI(), object()) is None
 
 
 def test_admin_dashboard_routes_are_mounted(monkeypatch):
@@ -15,7 +15,7 @@ def test_admin_dashboard_routes_are_mounted(monkeypatch):
     monkeypatch.setattr(settings, "admin_password", "password")
     monkeypatch.setattr(settings, "admin_secret_key", "a-long-test-secret")
     app = FastAPI()
-    router = mount_admin(app, object())
+    router = mount_admin_api(app, object())
     assert router is not None
     paths = {route.path for route in router.routes if hasattr(route, "path")}
     assert "/" not in paths
