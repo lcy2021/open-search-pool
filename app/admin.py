@@ -4,6 +4,7 @@ from sqlalchemy import Boolean, Float, Integer, String, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
+from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
 
 from app.config import settings
@@ -153,6 +154,12 @@ def mount_admin(app) -> Admin | None:
     if not all((settings.admin_username, settings.admin_password, settings.admin_secret_key)):
         return None
 
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.admin_secret_key,
+        same_site="lax",
+        https_only=settings.environment.lower() == "production",
+    )
     engine = create_engine(
         f"sqlite:///{settings.database_path}",
         connect_args={"check_same_thread": False},
