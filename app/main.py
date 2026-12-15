@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from app.admin import mount_admin
 from app.cache import TTLCache
 from app.config import settings
 from app.database import initialize
@@ -78,3 +79,6 @@ async def search(request: SearchRequest):
     if request.use_cache:
         cache.set(cache_key, payload)
     return payload
+
+
+mount_admin(app)
