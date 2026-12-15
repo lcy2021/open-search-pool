@@ -129,6 +129,47 @@ def revoke_client_key(client_id: int) -> bool:
     return cursor.rowcount > 0
 
 
+def get_client_usage(client_id: int) -> dict:
+    now = time.time()
+    minute_ago = now - 60
+    day_start = datetime.now(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    ).timestamp()
+    with database.connect() as conn:
+        client = conn.execute(
+            """SELECT name,daily_limit,rate_limit_per_minute,total_requests
+               FROM api_clients WHERE id=? AND is_active=1""",
+            (client_id,),
+        ).fetchone()
+        if client is None:
+            raise HTTPException(status_code=401, detail="API key is inactive.")
+        daily_used = conn.execute(
+            "SELECT COUNT(*) FROM api_usage WHERE client_id=? AND created_at>=?",
+            (client_id, day_start),
+        ).fetchone()[0]
+        minute_used = conn.execute(
+            "SELECT COUNT(*) FROM api_usage WHERE client_id=? AND created_at>=?",
+            (client_id, minute_ago),
+        ).fetchone()[0]
+
+    daily_limit = client["daily_limit"]
+    minute_limit = client["rate_limit_per_minute"]
+    return {
+        "name": client["name"],
+        "total_requests": client["total_requests"],
+        "daily": {
+            "used": daily_used,
+            "limit": daily_limit,
+            "remaining": max(0, daily_limit - daily_used) if daily_limit else None,
+        },
+        "per_minute": {
+            "used": minute_used,
+            "limit": minute_limit,
+            "remaining": max(0, minute_limit - minute_used) if minute_limit else None,
+        },
+    }
+
+
 def verify_admin_token(token: str | None) -> None:
     expected = settings.admin_api_token
     if not expected or not token or not secrets.compare_digest(token, expected):
