@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     brave_api_keys: str = ""
     ddgs_enabled: bool = True
     searxng_base_url: str = ""
+    admin_username: str = ""
+    admin_password: str = ""
+    admin_secret_key: str = ""
     request_timeout_seconds: float = 20.0
     rate_limit_cooldown_seconds: int = 300
     quota_cooldown_seconds: int = 3600
