@@ -1,6 +1,6 @@
 import httpx
 
-from app.providers.base import ProviderError, SearchResponse, SearchResult
+from app.providers.base import ProviderError, SearchResponse, SearchResult, retry_after_seconds
 
 
 class BraveProvider:
@@ -24,7 +24,11 @@ class BraveProvider:
         if response.status_code in (401, 403):
             raise ProviderError("Brave key rejected", retryable=False)
         if response.status_code == 429:
-            raise ProviderError("Brave rate limit or quota reached", quota_exhausted=True)
+            raise ProviderError(
+                "Brave rate limit or quota reached",
+                quota_exhausted=True,
+                retry_after_seconds=retry_after_seconds(response.headers.get("Retry-After")),
+            )
         if response.status_code >= 500:
             raise ProviderError(f"Brave server error ({response.status_code})")
         if response.is_error:
