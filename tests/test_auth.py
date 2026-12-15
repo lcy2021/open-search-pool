@@ -6,6 +6,7 @@ from app.auth import (
     authenticate_client,
     consume_quota,
     create_client_key,
+    get_client_usage,
     revoke_client_key,
 )
 from app.config import settings
@@ -66,3 +67,17 @@ def test_revoked_key_cannot_authenticate(tmp_path, monkeypatch):
         authenticate_client(raw_key)
 
     assert error.value.status_code == 401
+
+
+def test_usage_reports_remaining_quota(tmp_path, monkeypatch):
+    setup_database(tmp_path, monkeypatch)
+    raw_key, metadata = create_client_key("usage-app", 5, 2)
+    client_id = authenticate_client(raw_key)
+    consume_quota(client_id)
+
+    usage = get_client_usage(client_id)
+
+    assert usage["daily"]["used"] == 1
+    assert usage["daily"]["remaining"] == 4
+    assert usage["per_minute"]["used"] == 1
+    assert usage["per_minute"]["remaining"] == 1
