@@ -14,7 +14,6 @@ class Settings(BaseSettings):
     ddgs_enabled: bool = True
     searxng_base_url: str = ""
     request_timeout_seconds: float = 20.0
-    key_cooldown_seconds: int = 60
     rate_limit_cooldown_seconds: int = 300
     quota_cooldown_seconds: int = 3600
     auth_failure_cooldown_seconds: int = 86400
