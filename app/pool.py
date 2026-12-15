@@ -45,9 +45,8 @@ class SearchPool:
     def _keys(self, provider: str) -> list[KeyRecord]:
         """Load provider keys and atomically rotate the least-recently-used key.
 
-        Do not use SKIP LOCKED here: with a single configured key, a concurrent
-        request would otherwise see an empty result while the row is briefly locked.
-        Waiting for the row lock lets PostgreSQL serialize reservations instead.
+        A transaction-scoped advisory lock serializes reservations per provider,
+        including the single-key case, while preserving deterministic LRU rotation.
         """
         now = time.time()
         with database.connect() as conn:
