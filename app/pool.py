@@ -230,6 +230,10 @@ class SearchPool:
                     latency_ms, now, error_type,
                 ),
             )
+            conn.execute(
+                "DELETE FROM request_logs WHERE created_at < %s",
+                (now - settings.request_log_retention_days * 86400,),
+            )
 
     @staticmethod
     def _record(
@@ -256,4 +260,8 @@ class SearchPool:
                    (provider,key_id,query_hash,status,latency_ms,created_at,error_type)
                    VALUES(%s,%s,%s,%s,%s,%s,%s)""",
                 (key.provider, key.id, digest, "success" if success else "error", latency_ms, now, error_type),
+            )
+            conn.execute(
+                "DELETE FROM request_logs WHERE created_at < %s",
+                (now - settings.request_log_retention_days * 86400,),
             )
