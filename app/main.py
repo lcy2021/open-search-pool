@@ -43,7 +43,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     description="A unified web search API with pooled provider keys and developer quotas.",
-    version="0.4.1",
+    version="0.4.2",
     lifespan=lifespan,
 )
 
@@ -116,7 +116,7 @@ def readiness():
 @app.get("/health")
 def health():
     readiness()
-    return {"status": "ok", "service": "open-search-pool", "version": "0.4.1"}
+    return {"status": "ok", "service": "open-search-pool", "version": "0.4.2"}
 
 
 @app.get("/v1/providers")
