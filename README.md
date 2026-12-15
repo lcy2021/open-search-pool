@@ -101,15 +101,34 @@ Keep `.env` private. PostgreSQL and Redis data are persisted in named Docker vol
 
 ## Development
 
-Start PostgreSQL and Redis and set host-reachable URLs, then:
+For day-to-day work, only Postgres and Redis run in Docker. FastAPI and the Next.js dashboard run on the host with hot reload.
+
+**Windows (PowerShell):** `.\scripts\dev.ps1` — or `deps` / `api` / `dashboard` as the first argument.
+
+**macOS / Linux:** `./scripts/dev.sh` — same arguments.
+
+| Process | URL |
+|---------|-----|
+| Dashboard | http://127.0.0.1:3000 |
+| API / docs | http://127.0.0.1:8000/docs |
+| Postgres | `127.0.0.1:5432` |
+| Redis | `127.0.0.1:6379` |
+
+The API scripts override `DATABASE_URL` / `REDIS_URL` to `127.0.0.1` so you can keep the Compose host names (`postgres` / `redis`) in `.env` for full-stack Docker. The dashboard uses `BACKEND_URL=http://127.0.0.1:8000` so `/backend/*` rewrites hit local FastAPI.
+
+Manual equivalent:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
+python -m venv .venv && source .venv/bin/activate   # Windows: .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-uvicorn app.main:app --reload
+# set DATABASE_URL and REDIS_URL to 127.0.0.1, then:
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+cd dashboard && BACKEND_URL=http://127.0.0.1:8000 npm run dev
 pytest
 ```
+
+Use full `docker compose up --build -d` when you need the Nginx gateway and production-like layout on port 3622.
 
 PostgreSQL integration tests are skipped unless `TEST_DATABASE_URL` points to a disposable test database. Never point it at production data.
 

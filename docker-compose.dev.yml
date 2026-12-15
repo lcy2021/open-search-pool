@@ -1,0 +1,16 @@
+# Local development overlay: expose Postgres/Redis on the host.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
+#
+# Keep using the main .env for credentials. Point local processes at localhost:
+#   DATABASE_URL=postgresql://search_pool:<password>@127.0.0.1:5432/search_pool
+#   REDIS_URL=redis://127.0.0.1:6379/0
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
