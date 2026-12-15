@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from app import database
-from app.admin import encrypt_provider_key
+from app.admin_api import encrypt_provider_key
 from app.config import settings
 from app.pool import SearchPool
 from app.providers.base import ProviderError, SearchResponse, SearchResult
