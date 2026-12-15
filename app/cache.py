@@ -100,6 +100,6 @@ class RedisRateLimiter:
 
     def count(self, client_id: int) -> int:
         now_ms = int(time.time() * 1000)
-        key = f"rate-limit:{client_id}"
+        key = f"rate-limit:v1:{client_id}"
         self.client.zremrangebyscore(key, "-inf", now_ms - 60_000)
         return int(self.client.zcard(key))
