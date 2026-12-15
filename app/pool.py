@@ -91,7 +91,7 @@ class SearchPool:
                    SUM(CASE WHEN cooldown_until IS NULL OR cooldown_until<=%s THEN 1 ELSE 0 END) AS ready,
                    COALESCE(SUM(total_requests),0) AS requests,
                    COALESCE(SUM(total_errors),0) AS errors
-                   FROM api_keys WHERE enabled=TRUE GROUP BY provider""",
+                   FROM api_keys WHERE enabled=TRUE AND key_value<>'' GROUP BY provider""",
                 (now,),
             ).fetchall()
             log_rows = conn.execute(
