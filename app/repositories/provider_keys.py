@@ -1,5 +1,5 @@
 """Repository operations for provider credentials and rotation."""
-from sqlalchemy import func, select, text, update
+from sqlalchemy import case, delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models import ApiKey
@@ -71,6 +71,50 @@ class ProviderKeyRepository:
             .group_by(ApiKey.provider)
         ).mappings()
         return [dict(row) for row in rows]
+
+
+    def list_all(self, session: Session) -> list[dict]:
+        rows = session.execute(
+            select(
+                ApiKey.id, ApiKey.provider, ApiKey.key_hash, ApiKey.enabled,
+                ApiKey.last_used_at, ApiKey.total_requests, ApiKey.total_errors,
+                ApiKey.cooldown_until, ApiKey.consecutive_failures,
+            ).order_by(ApiKey.provider, ApiKey.id)
+        ).mappings()
+        return [dict(row) for row in rows]
+
+    def create_or_update(
+        self, session: Session, *, provider: str, key_hash: str, encrypted_value: str
+    ) -> tuple[int, bool]:
+        existing = session.scalar(
+            select(ApiKey).where(
+                ApiKey.provider == provider, ApiKey.key_hash == key_hash
+            ).with_for_update()
+        )
+        if existing:
+            existing.key_value = encrypted_value
+            existing.enabled = True
+            existing.cooldown_until = None
+            existing.consecutive_failures = 0
+            session.flush()
+            return existing.id, True
+        item = ApiKey(
+            provider=provider, key_hash=key_hash, key_value=encrypted_value,
+            enabled=True,
+        )
+        session.add(item)
+        session.flush()
+        return item.id, False
+
+    def set_enabled(self, session: Session, key_id: int, enabled: bool) -> bool:
+        result = session.execute(
+            update(ApiKey).where(ApiKey.id == key_id).values(enabled=enabled)
+        )
+        return result.rowcount > 0
+
+    def delete(self, session: Session, key_id: int) -> bool:
+        result = session.execute(delete(ApiKey).where(ApiKey.id == key_id))
+        return result.rowcount > 0
 
     def update_result(
         self, session: Session, key_id: int, *, success: bool,
