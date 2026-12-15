@@ -97,3 +97,35 @@ def test_provider_keys_rotate_across_sequential_reservations(monkeypatch):
     second = pool._keys("tavily")
     assert first[0].value == "key-one"
     assert second[0].value == "key-two"
+
+
+@pytest.mark.asyncio
+async def test_metrics_write_failure_does_not_repeat_successful_search(monkeypatch):
+    reset_database(monkeypatch)
+    monkeypatch.setattr(settings, "tavily_api_keys", "only-key")
+    monkeypatch.setattr(settings, "brave_api_keys", "")
+    pool = SearchPool()
+    pool.sync_keys()
+
+    class CountingProvider:
+        name = "tavily"
+        calls = 0
+
+        async def search(self, api_key, query, max_results, **options):
+            self.calls += 1
+            return SearchResponse(
+                provider=self.name,
+                query=query,
+                results=[SearchResult(title="Success", url="https://example.com")],
+            )
+
+    provider = CountingProvider()
+    pool.providers["tavily"] = provider
+
+    def fail_metrics(*args, **kwargs):
+        raise RuntimeError("database metrics write failed")
+
+    monkeypatch.setattr(pool, "_record", fail_metrics)
+    result = await pool.search("once only", 1, provider="tavily")
+    assert result.results[0].title == "Success"
+    assert provider.calls == 1
