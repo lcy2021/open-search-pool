@@ -74,6 +74,7 @@ def consume_quota(client_id: int | None) -> None:
 
     with database.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM api_usage WHERE created_at < ?", (now - 172800,))
         client = conn.execute(
             """SELECT is_active,daily_limit,rate_limit_per_minute
                FROM api_clients WHERE id=?""",
