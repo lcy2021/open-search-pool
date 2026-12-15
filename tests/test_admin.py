@@ -13,5 +13,7 @@ def test_admin_dashboard_is_disabled_without_credentials(monkeypatch):
 
 
 def test_provider_secret_is_not_exposed_in_admin_view():
-    assert ApiKeyRecord.key_value not in ApiKeyAdmin.column_list
-    assert ApiKeyRecord.key_value not in ApiKeyAdmin.form_columns
+    assert all(column.key != "key_value" for column in ApiKeyAdmin.column_list)
+    assert all(column.key != "key_value" for column in ApiKeyAdmin.form_columns)
+    assert all(column.key != "key_value" for column in ApiKeyAdmin.column_details_list)
+    assert all(column.key != "key_value" for column in ApiKeyAdmin.column_export_list)
