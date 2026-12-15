@@ -26,7 +26,6 @@ def test_admin_dashboard_routes_are_mounted(monkeypatch):
     assert "系统状态" in DASHBOARD
     assert "go('health',this)" in DASHBOARD
     assert "Provider 健康" in DASHBOARD
-    assert "onclick=\\"go('health',this)\\""
 
 
 def test_provider_keys_are_encrypted_and_masked(monkeypatch):
@@ -35,3 +34,4 @@ def test_provider_keys_are_encrypted_and_masked(monkeypatch):
     encrypted = encrypt_provider_key("tavily-secret-value")
     assert encrypted != "tavily-secret-value"
     assert decrypt_provider_key(encrypted) == "tavily-secret-value"
+
