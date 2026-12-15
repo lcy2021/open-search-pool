@@ -83,7 +83,7 @@ def consume_quota(client_id: int | None, limiter: RedisRateLimiter) -> None:
             "UPDATE api_clients SET total_requests=total_requests+1,last_used_at=%s WHERE id=%s",
             (now, client_id),
         )
-        conn.execute("DELETE FROM api_usage WHERE created_at < %s", (now - 172800,))
+        conn.execute("DELETE FROM api_usage WHERE client_id=%s AND created_at < %s", (client_id, now - 172800))
 
 
 def list_client_keys() -> list[dict]:
