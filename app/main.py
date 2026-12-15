@@ -247,4 +247,4 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
                 logger.warning("Could not release Redis search lock", exc_info=True)
 
 
-mount_admin(app, pool)
+mount_admin(app, pool, cache)
