@@ -27,3 +27,15 @@ async def test_ddgs_provider_normalizes_results(monkeypatch):
     assert result.results[0].title == "Example"
     assert result.results[0].url == "https://example.com"
     assert result.results[0].content == "Snippet"
+
+
+def test_retry_after_supports_seconds_and_http_date():
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    from app.providers.base import retry_after_seconds
+
+    assert retry_after_seconds("17") == 17
+    future = datetime.now(timezone.utc) + timedelta(seconds=45)
+    parsed = retry_after_seconds(format_datetime(future, usegmt=True))
+    assert parsed is not None and 1 <= parsed <= 45
