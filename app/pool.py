@@ -118,7 +118,9 @@ class SearchPool:
             if implementation is None:
                 continue
             attempts = (
-                min(len(keys), max(1, settings.max_retries_per_provider))
+                min(len(keys), settings.max_retries_per_provider)
+                if settings.max_retries_per_provider > 0 and getattr(implementation, "requires_api_key", True)
+                else len(keys)
                 if getattr(implementation, "requires_api_key", True)
                 else len(keys)
             )
