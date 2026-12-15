@@ -4,6 +4,7 @@ import time
 from dataclasses import dataclass
 
 from app import database
+from app.admin import decrypt_provider_key
 from app.config import settings
 from app.providers.base import ProviderError, SearchResponse
 from app.providers.brave import BraveProvider
@@ -38,44 +39,16 @@ class SearchPool:
             )
 
     def sync_keys(self) -> None:
-        """Synchronize key fingerprints; secret values remain in environment variables only."""
+        """Initialize schema; provider credentials are managed in the admin dashboard."""
         database.initialize()
-        with database.connect() as conn:
-            for provider in ("tavily", "brave"):
-                configured = settings.keys_for(provider)
-                configured_hashes = {hashlib.sha256(key.encode()).hexdigest() for key in configured}
-                conn.execute("UPDATE api_keys SET key_value='' WHERE provider=%s", (provider,))
-                existing = conn.execute(
-                    "SELECT key_hash FROM api_keys WHERE provider=%s", (provider,)
-                ).fetchall()
-                for row in existing:
-                    if row["key_hash"] not in configured_hashes:
-                        conn.execute(
-                            "UPDATE api_keys SET enabled=FALSE WHERE provider=%s AND key_hash=%s",
-                            (provider, row["key_hash"]),
-                        )
-                for key in configured:
-                    digest = hashlib.sha256(key.encode()).hexdigest()
-                    # New keys use the table default (enabled); existing admin choices persist.
-                    conn.execute(
-                        "INSERT INTO api_keys(provider,key_hash,key_value) VALUES(%s,%s,'') ON CONFLICT(provider,key_hash) DO NOTHING",
-                        (provider, digest),
-                    )
 
     def _keys(self, provider: str) -> list[KeyRecord]:
-        """Reserve the least-recently-used ready key across all app workers."""
+        """Load encrypted provider keys from PostgreSQL and reserve the least-recently-used key."""
         now = time.time()
-        configured = {
-            hashlib.sha256(value.encode()).hexdigest(): value
-            for value in settings.keys_for(provider)
-        }
-        if not configured:
-            return []
-
         with database.connect() as conn:
             reserved = conn.execute(
                 """SELECT id FROM api_keys
-                   WHERE provider=%s AND enabled=TRUE
+                   WHERE provider=%s AND enabled=TRUE AND key_value<>''
                      AND (cooldown_until IS NULL OR cooldown_until<=%s)
                    ORDER BY last_used_at NULLS FIRST, id
                    LIMIT 1 FOR UPDATE SKIP LOCKED""",
@@ -88,22 +61,27 @@ class SearchPool:
                 (now, reserved["id"]),
             )
             rows = conn.execute(
-                """SELECT id,provider,key_hash,cooldown_until,consecutive_failures
+                """SELECT id,provider,key_value,cooldown_until,consecutive_failures
                    FROM api_keys
-                   WHERE provider=%s AND enabled=TRUE
+                   WHERE provider=%s AND enabled=TRUE AND key_value<>''
                      AND (cooldown_until IS NULL OR cooldown_until<=%s)
                    ORDER BY CASE WHEN id=%s THEN 0 ELSE 1 END,
                             last_used_at NULLS FIRST, id""",
                 (provider, now, reserved["id"]),
             ).fetchall()
 
-        return [
-            KeyRecord(
-                row["id"], row["provider"], configured[row["key_hash"]],
+        keys = []
+        for row in rows:
+            try:
+                value = decrypt_provider_key(row["key_value"])
+            except RuntimeError:
+                logger.exception("Provider key decryption failed for key id=%s", row["id"])
+                continue
+            keys.append(KeyRecord(
+                row["id"], row["provider"], value,
                 row["cooldown_until"], row["consecutive_failures"],
-            )
-            for row in rows if row["key_hash"] in configured
-        ]
+            ))
+        return keys
 
     def status(self) -> list[dict]:
         now = time.time()
