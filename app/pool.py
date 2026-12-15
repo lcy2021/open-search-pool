@@ -148,28 +148,22 @@ class SearchPool:
             order = ["tavily", "brave"]
         else:
             raise ValueError("Unsupported routing strategy.")
-        candidates: dict[str, list[KeyRecord | None]] = {}
-        for name in order:
-            implementation = self.providers.get(name)
-            if implementation is None:
-                candidates[name] = []
-            elif getattr(implementation, "requires_api_key", True):
-                candidates[name] = await run_in_threadpool(self._keys, name)
-            else:
-                candidates[name] = [None]
-
-        if not any(candidates.values()):
-            raise RuntimeError(
-                "No available API keys or search providers. Configure provider keys or enable DDGS."
-            )
-
         errors: list[str] = []
         for name in order:
-            keys = candidates[name]
             implementation = self.providers.get(name)
             if implementation is None:
                 continue
+
             requires_key = getattr(implementation, "requires_api_key", True)
+            if requires_key:
+                # Reserve keys only when this provider is actually reached.
+                # In free_first mode, a successful free provider must not rotate
+                # or mark paid credentials as recently used.
+                keys = await run_in_threadpool(self._keys, name)
+            else:
+                keys = [None]
+            if not keys:
+                continue
             attempts = (
                 min(len(keys), settings.max_retries_per_provider)
                 if requires_key and settings.max_retries_per_provider > 0
