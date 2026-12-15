@@ -7,7 +7,9 @@ from app import database
 from app.config import settings
 from app.providers.base import ProviderError, SearchResponse
 from app.providers.brave import BraveProvider
+from app.providers.ddgs import DDGSProvider
 from app.providers.tavily import TavilyProvider
+from app.providers.searxng import SearXNGProvider
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,12 @@ class SearchPool:
             "tavily": TavilyProvider(settings.request_timeout_seconds),
             "brave": BraveProvider(settings.request_timeout_seconds),
         }
+        if settings.ddgs_enabled:
+            self.providers["ddgs"] = DDGSProvider(settings.request_timeout_seconds)
+        if settings.searxng_base_url.strip():
+            self.providers["searxng"] = SearXNGProvider(
+                settings.searxng_base_url, settings.request_timeout_seconds
+            )
         self._cursor: dict[str, int] = {}
         self.sync_keys()
 
@@ -34,7 +42,7 @@ class SearchPool:
         """Synchronize key fingerprints; secret values remain in environment variables only."""
         database.initialize()
         with database.connect() as conn:
-            for provider in self.providers:
+            for provider in ("tavily", "brave"):
                 configured = settings.keys_for(provider)
                 conn.execute("UPDATE api_keys SET enabled=0,key_value='' WHERE provider=?", (provider,))
                 for key in configured:
@@ -58,8 +66,10 @@ class SearchPool:
                 (provider,),
             ).fetchall()
         records = [
-            KeyRecord(r["id"], r["provider"], configured[r["key_hash"]],
-                      r["cooldown_until"], r["consecutive_failures"])
+            KeyRecord(
+                r["id"], r["provider"], configured[r["key_hash"]],
+                r["cooldown_until"], r["consecutive_failures"],
+            )
             for r in rows if r["key_hash"] in configured
         ]
         ready = [k for k in records if k.cooldown_until is None or k.cooldown_until <= now]
@@ -78,31 +88,64 @@ class SearchPool:
                    FROM api_keys WHERE enabled=1 GROUP BY provider""",
                 (time.time(),),
             ).fetchall()
-        return [dict(row) for row in rows]
+        statuses = {row["provider"]: dict(row) for row in rows}
+        for name, provider in self.providers.items():
+            if not getattr(provider, "requires_api_key", True):
+                statuses.setdefault(name, {
+                    "provider": name, "total": 0, "ready": 1, "requests": 0, "errors": 0,
+                })
+        return list(statuses.values())
 
     async def search(self, query: str, max_results: int, provider: str = "auto", **options) -> SearchResponse:
-        order = [provider] if provider != "auto" else ["tavily", "brave"]
-        candidates = {name: self._keys(name) for name in order}
+        order = [provider] if provider != "auto" else ["tavily", "brave", "ddgs", "searxng"]
+        candidates: dict[str, list[KeyRecord | None]] = {}
+        for name in order:
+            implementation = self.providers.get(name)
+            if implementation is None:
+                candidates[name] = []
+            elif getattr(implementation, "requires_api_key", True):
+                candidates[name] = self._keys(name)
+            else:
+                candidates[name] = [None]
+
         if not any(candidates.values()):
-            raise RuntimeError("No available API keys. Configure TAVILY_API_KEYS or BRAVE_API_KEYS.")
+            raise RuntimeError("No available API keys or search providers. Configure provider keys or enable DDGS.")
 
         errors: list[str] = []
         for name in order:
             keys = candidates[name]
-            attempts = min(len(keys), max(1, settings.max_retries_per_provider))
+            implementation = self.providers.get(name)
+            if implementation is None:
+                continue
+            attempts = (
+                min(len(keys), max(1, settings.max_retries_per_provider))
+                if getattr(implementation, "requires_api_key", True)
+                else len(keys)
+            )
             for key in keys[:attempts]:
                 started = time.monotonic()
                 try:
-                    result = await self.providers[name].search(key.value, query, max_results, **options)
-                    self._record(key, True, int((time.monotonic() - started) * 1000), query)
+                    result = await implementation.search(
+                        key.value if key else "", query, max_results, **options
+                    )
+                    if key:
+                        self._record(key, True, int((time.monotonic() - started) * 1000), query)
                     return result
                 except ProviderError as exc:
                     errors.append(f"{name}: {exc}")
-                    cooldown = settings.key_cooldown_seconds if exc.quota_exhausted or exc.retryable else 86400
-                    self._record(
-                        key, False, int((time.monotonic() - started) * 1000),
-                        query, cooldown, type(exc).__name__,
-                    )
+                    if key:
+                        if exc.retry_after_seconds is not None:
+                            cooldown = exc.retry_after_seconds
+                        elif exc.quota_exhausted:
+                            cooldown = settings.quota_cooldown_seconds
+                        elif exc.retryable:
+                            cooldown = settings.rate_limit_cooldown_seconds
+                        else:
+                            cooldown = settings.auth_failure_cooldown_seconds
+                        self._record(
+                            key, False, int((time.monotonic() - started) * 1000),
+                            query, cooldown, type(exc).__name__,
+                        )
                     logger.warning("%s search attempt failed (%s)", name, type(exc).__name__)
         raise RuntimeError("All search attempts failed: " + "; ".join(errors[-8:]))
 
