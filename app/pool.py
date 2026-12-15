@@ -69,8 +69,12 @@ class SearchPool:
                 return []
             # Keep the LRU timestamp strictly increasing even when two
             # reservations happen within the same clock tick.
+            latest_reservation = conn.execute(
+                "SELECT MAX(last_used_at) AS latest FROM api_keys WHERE provider=%s",
+                (provider,),
+            ).fetchone()["latest"]
             reservation_time = max(
-                now, float(reserved["last_used_at"] or 0) + 0.000001
+                now, float(latest_reservation or 0) + 0.000001
             )
             conn.execute(
                 "UPDATE api_keys SET last_used_at=%s WHERE id=%s",
