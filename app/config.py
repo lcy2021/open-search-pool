@@ -1,0 +1,26 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "Open Search Pool"
+    environment: str = "development"
+    host: str = "0.0.0.0"
+    port: int = 8000
+    database_path: str = "./data/search_pool.db"
+    tavily_api_keys: str = ""
+    brave_api_keys: str = ""
+    request_timeout_seconds: float = 20.0
+    key_cooldown_seconds: int = 60
+    max_retries_per_provider: int = 2
+    cache_ttl_seconds: int = 300
+    cache_max_items: int = 1000
+    log_level: str = "INFO"
+
+    def keys_for(self, provider: str) -> list[str]:
+        raw = self.tavily_api_keys if provider == "tavily" else self.brave_api_keys
+        return list(dict.fromkeys(key.strip() for key in raw.split(",") if key.strip()))
+
+
+settings = Settings()
