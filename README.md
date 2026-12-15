@@ -65,7 +65,7 @@ The configured URL must be reachable from the Open Search Pool container. SearXN
 
 ## Admin dashboard
 
-The optional SQLAdmin dashboard is available at `/admin` only when all three settings are present: `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY`. Use a strong unique password and a long random session secret. If any setting is empty, the admin UI is not mounted. The dashboard never displays or edits provider API secrets; those remain in environment variables. It can enable/disable configured key fingerprints, adjust cooldowns, and inspect request logs.
+The optional SQLAdmin dashboard is available at `/admin` only when all three settings are present: `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY`. Use a strong unique password and a long random session secret. If any setting is empty, the admin UI is not mounted. The dashboard never displays or edits provider API secrets; those remain in environment variables. It can enable/disable configured key fingerprints, adjust cooldowns, and inspect request logs. Generate a session secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. In production, expose the admin only over HTTPS and restrict network access where possible.
 
 ## Configuration
 
