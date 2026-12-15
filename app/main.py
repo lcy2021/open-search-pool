@@ -12,7 +12,7 @@ from app.auth import (authenticate_client, consume_quota, create_client_key,
                       verify_admin_token)
 from app.cache import RedisCache, RedisRateLimiter
 from app.config import settings
-from app.database import initialize
+from app.database import connect, initialize
 from app.pool import SearchPool
 
 logging.basicConfig(level=settings.log_level.upper())
@@ -67,7 +67,7 @@ def require_admin(x_admin_token: str | None = Header(default=None, alias="X-Admi
 async def health():
     try:
         cache.ping()
-        with __import__("app.database", fromlist=["connect"]).connect() as conn:
+        with connect() as conn:
             conn.execute("SELECT 1")
     except Exception as exc:
         raise HTTPException(status_code=503, detail="A required data service is unavailable.") from exc
