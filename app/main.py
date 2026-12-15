@@ -16,7 +16,7 @@ from app.auth import (
 )
 from app.cache import RedisCache, RedisRateLimiter
 from app.config import settings
-from app.database import connect, initialize
+from app.database import connect, dispose, initialize
 from app.pool import SearchPool
 
 logger = logging.getLogger(__name__)
@@ -45,8 +45,11 @@ async def lifespan(_: FastAPI):
     cache.ping()
     pool.sync_keys()
     logger.info("Open Search Pool started; PostgreSQL and Redis are ready")
-    yield
-    cache.client.close()
+    try:
+        yield
+    finally:
+        dispose()
+        cache.client.close()
 
 
 app = FastAPI(

@@ -7,6 +7,8 @@ from app import database
 from app.admin_api import decrypt_provider_key
 from app.config import settings
 from app.providers.base import ProviderError, SearchResponse
+from app.repositories.provider_keys import provider_key_repository
+from app.repositories.request_logs import request_log_repository
 from app.providers.brave import BraveProvider
 from app.providers.ddgs import DDGSProvider
 from app.providers.tavily import TavilyProvider
@@ -43,52 +45,10 @@ class SearchPool:
         database.initialize()
 
     def _keys(self, provider: str) -> list[KeyRecord]:
-        """Load provider keys and atomically rotate the least-recently-used key.
-
-        A transaction-scoped advisory lock serializes reservations per provider,
-        including the single-key case, while preserving deterministic LRU rotation.
-        """
+        """Reserve the least-recently-used provider key in one transaction."""
         now = time.time()
-        with database.connect() as conn:
-            # Serialize reservations per provider. A transaction-scoped advisory
-            # lock avoids both empty results from SKIP LOCKED and stale LRU choices
-            # when concurrent SELECT ... FOR UPDATE statements wait on the same row.
-            conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                (provider,),
-            )
-            reserved = conn.execute(
-                """SELECT id,last_used_at FROM api_keys
-                   WHERE provider=%s AND enabled=TRUE AND key_value<>''
-                     AND (cooldown_until IS NULL OR cooldown_until<=%s)
-                   ORDER BY last_used_at NULLS FIRST, id
-                   LIMIT 1 FOR UPDATE""",
-                (provider, now),
-            ).fetchone()
-            if reserved is None:
-                return []
-            # Keep the LRU timestamp strictly increasing even when two
-            # reservations happen within the same clock tick.
-            latest_reservation = conn.execute(
-                "SELECT MAX(last_used_at) AS latest FROM api_keys WHERE provider=%s",
-                (provider,),
-            ).fetchone()["latest"]
-            reservation_time = max(
-                now, float(latest_reservation or 0) + 0.000001
-            )
-            conn.execute(
-                "UPDATE api_keys SET last_used_at=%s WHERE id=%s",
-                (reservation_time, reserved["id"]),
-            )
-            rows = conn.execute(
-                """SELECT id,provider,key_value,cooldown_until,consecutive_failures
-                   FROM api_keys
-                   WHERE provider=%s AND enabled=TRUE AND key_value<>''
-                     AND (cooldown_until IS NULL OR cooldown_until<=%s)
-                   ORDER BY CASE WHEN id=%s THEN 0 ELSE 1 END,
-                            last_used_at NULLS FIRST, id""",
-                (provider, now, reserved["id"]),
-            ).fetchall()
+        with database.session_scope() as session:
+            rows = provider_key_repository.reserve_and_list(session, provider, now)
 
         keys = []
         for row in rows:
@@ -105,20 +65,9 @@ class SearchPool:
 
     def status(self) -> list[dict]:
         now = time.time()
-        with database.connect() as conn:
-            key_rows = conn.execute(
-                """SELECT provider, COUNT(*) AS total,
-                   SUM(CASE WHEN cooldown_until IS NULL OR cooldown_until<=%s THEN 1 ELSE 0 END) AS ready,
-                   COALESCE(SUM(total_requests),0) AS requests,
-                   COALESCE(SUM(total_errors),0) AS errors
-                   FROM api_keys WHERE enabled=TRUE AND key_value<>'' GROUP BY provider""",
-                (now,),
-            ).fetchall()
-            log_rows = conn.execute(
-                """SELECT provider, COUNT(*) AS requests,
-                   COUNT(*) FILTER (WHERE status='error') AS errors
-                   FROM request_logs GROUP BY provider"""
-            ).fetchall()
+        with database.session_scope() as session:
+            key_rows = provider_key_repository.aggregate_status(session, now)
+            log_rows = request_log_repository.aggregate_by_provider(session)
 
         statuses = {
             row["provider"]: {
@@ -147,6 +96,7 @@ class SearchPool:
                     "errors": int(usage["errors"]) if usage else 0,
                 }
         return [statuses[name] for name in self.providers]
+
     async def search(
         self, query: str, max_results: int, provider: str = "auto",
         strategy: str = "free_first", **options,
@@ -243,19 +193,14 @@ class SearchPool:
     ) -> None:
         now = time.time()
         digest = hashlib.sha256(query.encode()).hexdigest()
-        with database.connect() as conn:
-            conn.execute(
-                """INSERT INTO request_logs
-                   (provider,key_id,query_hash,status,latency_ms,created_at,error_type)
-                   VALUES(%s,NULL,%s,%s,%s,%s,%s)""",
-                (
-                    provider, digest, "success" if success else "error",
-                    latency_ms, now, error_type,
-                ),
+        with database.session_scope() as session:
+            request_log_repository.create(
+                session, provider=provider, key_id=None, query_hash=digest,
+                success=success, latency_ms=latency_ms, created_at=now,
+                error_type=error_type,
             )
-            conn.execute(
-                "DELETE FROM request_logs WHERE created_at < %s",
-                (now - settings.request_log_retention_days * 86400,),
+            request_log_repository.prune(
+                session, now - settings.request_log_retention_days * 86400
             )
 
     @staticmethod
@@ -265,26 +210,15 @@ class SearchPool:
     ) -> None:
         now = time.time()
         digest = hashlib.sha256(query.encode()).hexdigest()
-        with database.connect() as conn:
-            if success:
-                conn.execute(
-                    """UPDATE api_keys SET total_requests=total_requests+1,
-                       consecutive_failures=0,cooldown_until=NULL,last_used_at=%s WHERE id=%s""",
-                    (now, key.id),
-                )
-            else:
-                conn.execute(
-                    """UPDATE api_keys SET total_requests=total_requests+1,total_errors=total_errors+1,
-                       consecutive_failures=consecutive_failures+1,cooldown_until=%s,last_used_at=%s WHERE id=%s""",
-                    (now + cooldown, now, key.id),
-                )
-            conn.execute(
-                """INSERT INTO request_logs
-                   (provider,key_id,query_hash,status,latency_ms,created_at,error_type)
-                   VALUES(%s,%s,%s,%s,%s,%s,%s)""",
-                (key.provider, key.id, digest, "success" if success else "error", latency_ms, now, error_type),
+        with database.session_scope() as session:
+            provider_key_repository.update_result(
+                session, key.id, success=success, now=now, cooldown=cooldown
             )
-            conn.execute(
-                "DELETE FROM request_logs WHERE created_at < %s",
-                (now - settings.request_log_retention_days * 86400,),
+            request_log_repository.create(
+                session, provider=key.provider, key_id=key.id, query_hash=digest,
+                success=success, latency_ms=latency_ms, created_at=now,
+                error_type=error_type,
+            )
+            request_log_repository.prune(
+                session, now - settings.request_log_retention_days * 86400
             )

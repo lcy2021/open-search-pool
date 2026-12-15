@@ -11,6 +11,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app import database
 from app.config import settings
+from app.repositories.provider_keys import provider_key_repository
+from app.repositories.request_logs import request_log_repository
 
 
 def _cipher() -> Fernet:
@@ -84,21 +86,13 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
         _authenticated(request)
         hours = hours if hours in (24, 168, 720) else 24
         since = time.time() - hours * 3600
-        with database.connect() as conn:
-            summary = conn.execute("""SELECT COUNT(*) total,
-                COUNT(*) FILTER(WHERE status='success') success,
-                COUNT(*) FILTER(WHERE status='error') errors,
-                COALESCE(AVG(latency_ms),0) avg_latency_ms
-                FROM request_logs WHERE created_at >= %s""", (since,)).fetchone()
-            trend = conn.execute("""SELECT date_trunc(%s,to_timestamp(created_at)) bucket,COUNT(*) requests
-                FROM request_logs WHERE created_at >= %s GROUP BY bucket ORDER BY bucket""",
-                ("hour" if hours == 24 else "day", since)).fetchall()
-            rows = conn.execute("""SELECT provider,COUNT(*) requests,
-                COUNT(*) FILTER(WHERE status='error') errors FROM request_logs
-                WHERE created_at >= %s GROUP BY provider ORDER BY requests DESC""", (since,)).fetchall()
-            key_rows = conn.execute("""SELECT provider,COUNT(*) total_keys,
-                COUNT(*) FILTER(WHERE enabled AND (cooldown_until IS NULL OR cooldown_until<=%s)) ready_keys
-                FROM api_keys WHERE key_value<>'' GROUP BY provider""", (time.time(),)).fetchall()
+        with database.session_scope() as session:
+            summary = request_log_repository.summary_since(session, since)
+            trend = request_log_repository.trend_since(
+                session, since, "hour" if hours == 24 else "day"
+            )
+            rows = request_log_repository.provider_stats_since(session, since)
+            key_rows = provider_key_repository.counts_by_provider(session, time.time())
         keys = {x["provider"]: x for x in key_rows}
         providers = [{"provider": x["provider"], "requests": int(x["requests"]),
             "errors": int(x["errors"]), "total_keys": int(keys.get(x["provider"], {}).get("total_keys", 0)),
@@ -126,10 +120,9 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
     @router.get("/api/keys")
     async def list_keys(request: Request):
         _authenticated(request)
-        with database.connect() as conn:
-            rows = conn.execute("""SELECT id,provider,key_hash,enabled,last_used_at,total_requests,
-                total_errors,cooldown_until,consecutive_failures FROM api_keys ORDER BY provider,id""").fetchall()
-        return {"keys": [dict(x) for x in rows]}
+        with database.session_scope() as session:
+            rows = provider_key_repository.list_all(session)
+        return {"keys": rows}
 
     @router.post("/api/keys")
     async def create_key(request: Request, body: ProviderKeyCreate):
@@ -137,33 +130,28 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
         value = body.key.strip()
         digest = hashlib.sha256(value.encode()).hexdigest()
         encrypted = encrypt_provider_key(value)
-        with database.connect() as conn:
-            existing = conn.execute("SELECT id FROM api_keys WHERE provider=%s AND key_hash=%s",
-                                    (body.provider, digest)).fetchone()
-            if existing:
-                conn.execute("""UPDATE api_keys SET key_value=%s,enabled=TRUE,cooldown_until=NULL,
-                    consecutive_failures=0 WHERE id=%s""", (encrypted, existing["id"]))
-                return {"id": existing["id"], "updated": True}
-            row = conn.execute("""INSERT INTO api_keys(provider,key_hash,key_value,enabled)
-                VALUES(%s,%s,%s,TRUE) RETURNING id""", (body.provider, digest, encrypted)).fetchone()
-        return {"id": row["id"], "created": True}
+        with database.session_scope() as session:
+            key_id, updated = provider_key_repository.create_or_update(
+                session, provider=body.provider, key_hash=digest,
+                encrypted_value=encrypted,
+            )
+        return {"id": key_id, "updated": True} if updated else {"id": key_id, "created": True}
 
     @router.patch("/api/keys/{key_id}")
     async def update_key(request: Request, key_id: int, body: ProviderKeyUpdate):
         _authenticated(request)
-        with database.connect() as conn:
-            row = conn.execute("UPDATE api_keys SET enabled=%s WHERE id=%s RETURNING id",
-                               (body.enabled, key_id)).fetchone()
-        if not row:
+        with database.session_scope() as session:
+            updated = provider_key_repository.set_enabled(session, key_id, body.enabled)
+        if not updated:
             raise HTTPException(status_code=404, detail="Provider key not found.")
         return {"updated": True, "id": key_id}
 
     @router.delete("/api/keys/{key_id}")
     async def delete_key(request: Request, key_id: int):
         _authenticated(request)
-        with database.connect() as conn:
-            row = conn.execute("DELETE FROM api_keys WHERE id=%s RETURNING id", (key_id,)).fetchone()
-        if not row:
+        with database.session_scope() as session:
+            deleted = provider_key_repository.delete(session, key_id)
+        if not deleted:
             raise HTTPException(status_code=404, detail="Provider key not found.")
         return {"deleted": True, "id": key_id}
 
@@ -185,19 +173,11 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
         hours = hours if hours in (24, 168, 720) else 24
         since = time.time() - hours * 3600
         bucket = "hour" if hours == 24 else "day"
-        with database.connect() as conn:
-            summary = conn.execute("""SELECT COUNT(*) total,
-                COUNT(*) FILTER(WHERE status='success') success,COUNT(*) FILTER(WHERE status='error') errors
-                FROM request_logs WHERE created_at >= %s""", (since,)).fetchone()
-            trend = conn.execute("SELECT date_trunc('" + bucket + "',to_timestamp(created_at)) bucket,"
-                "COUNT(*) requests,COUNT(*) FILTER(WHERE status='error') errors FROM request_logs "
-                "WHERE created_at >= %s GROUP BY bucket ORDER BY bucket", (since,)).fetchall()
-            providers = conn.execute("""SELECT provider,COUNT(*) requests,
-                COUNT(*) FILTER(WHERE status='success') success FROM request_logs
-                WHERE created_at >= %s GROUP BY provider ORDER BY requests DESC""", (since,)).fetchall()
-            errors = conn.execute("""SELECT COALESCE(error_type,'Unknown') error_type,COUNT(*) count
-                FROM request_logs WHERE created_at >= %s AND status='error'
-                GROUP BY error_type ORDER BY count DESC LIMIT 10""", (since,)).fetchall()
+        with database.session_scope() as session:
+            summary = request_log_repository.summary_since(session, since)
+            trend = request_log_repository.trend_since(session, since, bucket)
+            providers = request_log_repository.provider_stats_since(session, since)
+            errors = request_log_repository.error_types_since(session, since, 10)
         return {"total": int(summary["total"]), "success": int(summary["success"]),
             "errors": int(summary["errors"]),
             "trend": [{"label": x["bucket"].strftime("%H:%M" if hours == 24 else "%m-%d"),
@@ -211,14 +191,15 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
         _authenticated(request)
         services = {}
         for name, check in (
-            ("postgres", lambda: database.connect()),
+            ("postgres", lambda: database.get_engine().connect()),
             ("redis", lambda: cache.client),
         ):
             started = time.monotonic()
             try:
                 if name == "postgres":
+                    from sqlalchemy import text
                     with check() as conn:
-                        conn.execute("SELECT 1")
+                        conn.execute(text("SELECT 1"))
                 else:
                     if cache is None:
                         raise RuntimeError("Redis cache is not configured")
@@ -247,16 +228,9 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
     async def provider_health(request: Request):
         _authenticated(request)
         since = time.time() - 24 * 3600
-        with database.connect() as conn:
-            keys = conn.execute("""SELECT provider,COUNT(*) total_keys,
-                COUNT(*) FILTER(WHERE enabled AND (cooldown_until IS NULL OR cooldown_until<=%s)) ready_keys
-                FROM api_keys WHERE key_value<>'' GROUP BY provider""", (time.time(),)).fetchall()
-            activity = conn.execute("""SELECT provider,COUNT(*) requests,
-                COUNT(*) FILTER(WHERE status='success') successes,
-                (array_agg(error_type ORDER BY created_at DESC)
-                    FILTER(WHERE status='error'))[1] last_error,
-                MAX(created_at) last_request
-                FROM request_logs WHERE created_at >= %s GROUP BY provider""", (since,)).fetchall()
+        with database.session_scope() as session:
+            keys = provider_key_repository.counts_by_provider(session, time.time())
+            activity = request_log_repository.provider_health_since(session, since)
         key_map = {x["provider"]: x for x in keys}
         activity_map = {x["provider"]: x for x in activity}
         names = sorted(set(key_map) | set(activity_map) | {"ddgs", "searxng"})
@@ -286,19 +260,12 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
     @router.get("/api/logs")
     async def logs(request: Request, provider: str | None = None, status: str | None = None, limit: int = 100):
         _authenticated(request)
-        clauses, params = [], []
-        if provider:
-            clauses.append("provider=%s")
-            params.append(provider)
-        if status in ("success", "error"):
-            clauses.append("status=%s")
-            params.append(status)
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        params.append(min(max(limit, 1), 500))
-        with database.connect() as conn:
-            rows = conn.execute("SELECT id,provider,status,latency_ms,query_hash,created_at,error_type "
-                "FROM request_logs" + where + " ORDER BY created_at DESC LIMIT %s", params).fetchall()
-        return {"logs": [dict(x) for x in rows]}
+        with database.session_scope() as session:
+            rows = request_log_repository.list_recent(
+                session, provider=provider, status=status,
+                limit=min(max(limit, 1), 500),
+            )
+        return {"logs": rows}
 
     app.include_router(router)
     return router
