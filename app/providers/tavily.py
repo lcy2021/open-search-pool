@@ -29,10 +29,13 @@ class TavilyProvider:
 
         if response.status_code in (401, 403):
             raise ProviderError("Tavily key rejected", retryable=False)
+        if response.status_code == 402:
+            raise ProviderError("Tavily credits exhausted", quota_exhausted=True)
         if response.status_code == 429:
+            body = response.text.lower()
             raise ProviderError(
                 "Tavily rate limited the request",
-                quota_exhausted=("quota" in response.text.lower() or "credits exhausted" in response.text.lower()),
+                quota_exhausted=("quota" in body or "credits exhausted" in body),
                 retry_after_seconds=retry_after_seconds(response.headers.get("Retry-After")),
             )
         if response.status_code >= 500:
@@ -40,7 +43,12 @@ class TavilyProvider:
         if response.is_error:
             raise ProviderError(f"Tavily returned HTTP {response.status_code}", retryable=False)
 
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise ProviderError("Tavily returned invalid JSON", retryable=False) from exc
+        if not isinstance(data, dict):
+            raise ProviderError("Tavily returned an unexpected response", retryable=False)
         results = [
             SearchResult(
                 title=item.get("title", ""),
@@ -50,5 +58,6 @@ class TavilyProvider:
                 published_date=item.get("published_date"),
             )
             for item in data.get("results", [])
+            if isinstance(item, dict) and item.get("url")
         ]
         return SearchResponse(provider=self.name, query=query, results=results)
