@@ -59,7 +59,7 @@ class SearchPool:
                 (provider,),
             )
             reserved = conn.execute(
-                """SELECT id FROM api_keys
+                """SELECT id,last_used_at FROM api_keys
                    WHERE provider=%s AND enabled=TRUE AND key_value<>''
                      AND (cooldown_until IS NULL OR cooldown_until<=%s)
                    ORDER BY last_used_at NULLS FIRST, id
@@ -68,9 +68,14 @@ class SearchPool:
             ).fetchone()
             if reserved is None:
                 return []
+            # Keep the LRU timestamp strictly increasing even when two
+            # reservations happen within the same clock tick.
+            reservation_time = max(
+                now, float(reserved["last_used_at"] or 0) + 0.000001
+            )
             conn.execute(
                 "UPDATE api_keys SET last_used_at=%s WHERE id=%s",
-                (now, reserved["id"]),
+                (reservation_time, reserved["id"]),
             )
             rows = conn.execute(
                 """SELECT id,provider,key_value,cooldown_until,consecutive_failures
