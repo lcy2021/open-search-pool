@@ -71,7 +71,7 @@ curl -X POST http://localhost:8000/v1/search \\
   -d '{"query":"open source AI frameworks"}'
 ```
 
-Manage keys with `GET /v1/admin/keys` and revoke one with `DELETE /v1/admin/keys/{id}`, both using `X-Admin-Token`. Limits of `0` mean unlimited. Defaults are 1,000 requests per UTC day and 60 requests per minute. Every API request consumes quota, including cache hits and requests that fail at an upstream provider. Set `REQUIRE_API_KEY=false` only for trusted local development; do not disable it on a public deployment.
+Manage keys with `GET /v1/admin/keys` and revoke one with `DELETE /v1/admin/keys/{id}`, both using `X-Admin-Token`. Limits of `0` mean unlimited. Defaults are 1,000 requests per UTC day and 60 requests per minute. Every API request consumes quota, including cache hits and requests that fail at an upstream provider. Developers can inspect their own current usage with `GET /v1/usage` using their Bearer API key. Set `REQUIRE_API_KEY=false` only for trusted local development; do not disable it on a public deployment.
 
 ## SearXNG setup
 
