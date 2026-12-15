@@ -36,7 +36,6 @@ class SearchPool:
                 settings.searxng_base_url, settings.request_timeout_seconds
             )
         self._cursor: dict[str, int] = {}
-        self.sync_keys()
 
     def sync_keys(self) -> None:
         """Synchronize key fingerprints; secret values remain in environment variables only."""
