@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass
 
 from app import database
-from app.admin import decrypt_provider_key
+from app.admin_api import decrypt_provider_key
 from app.config import settings
 from app.providers.base import ProviderError, SearchResponse
 from app.providers.brave import BraveProvider
