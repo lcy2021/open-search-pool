@@ -4,18 +4,21 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.admin import mount_admin
-from app.auth import (authenticate_client, consume_quota, create_client_key,
-                      get_client_usage, list_client_keys, revoke_client_key,
-                      verify_admin_token)
+from app.auth import (
+    authenticate_client, consume_quota, create_client_key, get_client_usage,
+    list_client_keys, revoke_client_key, verify_admin_token,
+)
 from app.cache import RedisCache, RedisRateLimiter
 from app.config import settings
 from app.database import connect, initialize
 from app.pool import SearchPool
 
+logger = logging.getLogger(__name__)
 logging.basicConfig(level=settings.log_level.upper())
+
 pool = SearchPool()
 cache = RedisCache()
 rate_limiter = RedisRateLimiter(cache.client)
@@ -27,6 +30,7 @@ async def lifespan(_: FastAPI):
     initialize()
     cache.ping()
     pool.sync_keys()
+    logger.info("Open Search Pool started; PostgreSQL and Redis are ready")
     yield
     cache.client.close()
 
@@ -34,7 +38,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     description="A unified web search API with pooled provider keys and developer quotas.",
-    version="0.4.0",
+    version="0.4.1",
     lifespan=lifespan,
 )
 
@@ -46,11 +50,29 @@ class SearchRequest(BaseModel):
     search_depth: Literal["basic", "advanced"] = "basic"
     use_cache: bool = True
 
+    @field_validator("query")
+    @classmethod
+    def normalize_query(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("query must contain non-whitespace characters")
+        return value
+
 
 class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     daily_limit: int = Field(default=settings.default_daily_limit, ge=0, le=10_000_000)
-    rate_limit_per_minute: int = Field(default=settings.default_rate_limit_per_minute, ge=0, le=100_000)
+    rate_limit_per_minute: int = Field(
+        default=settings.default_rate_limit_per_minute, ge=0, le=100_000
+    )
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must contain non-whitespace characters")
+        return value
 
 
 async def get_client_id(
@@ -63,28 +85,54 @@ def require_admin(x_admin_token: str | None = Header(default=None, alias="X-Admi
     verify_admin_token(x_admin_token)
 
 
-@app.get("/health")
-async def health():
+@app.get("/health/live")
+async def liveness():
+    return {"status": "alive"}
+
+
+@app.get("/health/ready")
+async def readiness():
+    checks = {"postgres": False, "redis": False}
     try:
-        cache.ping()
         with connect() as conn:
             conn.execute("SELECT 1")
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="A required data service is unavailable.") from exc
-    return {"status": "ok", "service": "open-search-pool", "version": "0.4.0"}
+        checks["postgres"] = True
+    except Exception:
+        logger.exception("PostgreSQL readiness check failed")
+    try:
+        checks["redis"] = cache.ping()
+    except Exception:
+        logger.exception("Redis readiness check failed")
+    if not all(checks.values()):
+        raise HTTPException(status_code=503, detail={"status": "not_ready", "checks": checks})
+    return {"status": "ready", "checks": checks}
+
+
+@app.get("/health")
+async def health():
+    await readiness()
+    return {"status": "ok", "service": "open-search-pool", "version": "0.4.1"}
 
 
 @app.get("/v1/providers")
 async def providers():
-    return {"providers": pool.status()}
+    try:
+        return {"providers": pool.status()}
+    except Exception as exc:
+        logger.exception("Could not load provider status")
+        raise HTTPException(status_code=503, detail="Provider status is temporarily unavailable.") from exc
 
 
 @app.post("/v1/admin/keys", dependencies=[Depends(require_admin)])
 async def issue_api_key(request: CreateKeyRequest):
-    raw_key, metadata = create_client_key(request.name, request.daily_limit, request.rate_limit_per_minute)
-    return {"api_key": raw_key,
-            "warning": "This key is shown only once. Store it securely; it cannot be retrieved later.",
-            "client": metadata}
+    raw_key, metadata = create_client_key(
+        request.name, request.daily_limit, request.rate_limit_per_minute
+    )
+    return {
+        "api_key": raw_key,
+        "warning": "This key is shown only once. Store it securely; it cannot be retrieved later.",
+        "client": metadata,
+    }
 
 
 @app.get("/v1/admin/keys", dependencies=[Depends(require_admin)])
@@ -103,35 +151,63 @@ async def delete_api_key(client_id: int):
 async def usage(client_id: int | None = Depends(get_client_id)):
     if client_id is None:
         raise HTTPException(status_code=401, detail="Usage requires an API key.")
-    return get_client_usage(client_id, rate_limiter)
+    try:
+        return get_client_usage(client_id, rate_limiter)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Could not load developer usage")
+        raise HTTPException(status_code=503, detail="Usage service is temporarily unavailable.") from exc
 
 
 @app.post("/v1/search")
 async def search(request: SearchRequest, client_id: int | None = Depends(get_client_id)):
-    consume_quota(client_id, rate_limiter)
+    # Quota and rate limits are enforced before cache access so cache hits are metered too.
+    try:
+        consume_quota(client_id, rate_limiter)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Quota enforcement failed")
+        raise HTTPException(status_code=503, detail="Quota service is temporarily unavailable.") from exc
+
     cache_payload = request.model_dump(exclude={"use_cache"})
     cache_key = cache.make_key(cache_payload)
     if request.use_cache:
         try:
             cached = cache.get(cache_key)
-        except Exception as exc:
-            raise HTTPException(status_code=503, detail="Cache service temporarily unavailable.") from exc
-        if cached is not None:
-            return {**cached, "cached": True}
+            if cached is not None:
+                return {**cached, "cached": True}
+        except Exception:
+            # Cache is an optimization: a Redis cache outage must not take search offline.
+            logger.warning("Redis cache read failed; bypassing cache", exc_info=True)
+
     try:
-        result = await pool.search(request.query, request.max_results,
-                                   provider=request.provider, search_depth=request.search_depth)
+        result = await pool.search(
+            request.query,
+            request.max_results,
+            provider=request.provider,
+            search_depth=request.search_depth,
+        )
     except RuntimeError as exc:
         message = str(exc)
         status_code = 503 if "No available API keys or search providers" in message else 502
         raise HTTPException(status_code=status_code, detail=message) from exc
-    payload = {"query": result.query, "provider": result.provider,
-               "results": [item.__dict__ for item in result.results], "cached": False}
+    except Exception as exc:
+        logger.exception("Unexpected search orchestration failure")
+        raise HTTPException(status_code=502, detail="Search provider orchestration failed.") from exc
+
+    payload = {
+        "query": result.query,
+        "provider": result.provider,
+        "results": [item.__dict__ for item in result.results],
+        "cached": False,
+    }
     if request.use_cache:
         try:
             cache.set(cache_key, payload)
         except Exception:
-            logging.getLogger(__name__).exception("Could not write search cache")
+            logger.warning("Redis cache write failed; returning live search result", exc_info=True)
     return payload
 
 
