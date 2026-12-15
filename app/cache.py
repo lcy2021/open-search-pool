@@ -37,7 +37,7 @@ class RedisCache:
         if self.ttl <= 0:
             return
         self.client.set(
-            f"search-cache:{key}",
+            f"search-cache:v1:{key}",
             json.dumps(value, ensure_ascii=False, separators=(",", ":")),
             ex=self.ttl,
         )
@@ -52,7 +52,7 @@ class RedisCache:
         end
         return 0
         """
-        self.client.eval(script, 1, f"search-lock:{key}", token)
+        self.client.eval(script, 1, f"search-lock:v1:{key}", token)
 
     def ping(self) -> bool:
         return bool(self.client.ping())
