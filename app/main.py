@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
-from app.admin_api import mount_admin
+from app.admin_api import mount_admin_api
 from app.auth import (
     authenticate_client, consume_quota, create_client_key, get_client_usage,
     list_client_keys, revoke_client_key, verify_admin_token,
@@ -247,4 +247,4 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
                 logger.warning("Could not release Redis search lock", exc_info=True)
 
 
-mount_admin(app, pool, cache)
+mount_admin_api(app, pool, cache)
