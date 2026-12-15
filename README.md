@@ -78,7 +78,7 @@ Keep `.env` private and never commit credentials. PostgreSQL and Redis data are 
 
 ## Development
 
-Run PostgreSQL and Redis first, then:
+For local development outside Docker, start PostgreSQL and Redis and set host-reachable URLs, for example `DATABASE_URL=postgresql://search_pool:password@localhost:5432/search_pool` and `REDIS_URL=redis://localhost:6379/0`. Then:
 
 ```bash
 python -m venv .venv
