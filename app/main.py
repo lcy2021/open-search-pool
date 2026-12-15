@@ -16,7 +16,9 @@ from app.auth import (
 )
 from app.cache import RedisCache, RedisRateLimiter
 from app.config import settings
-from app.database import connect, dispose, initialize
+from sqlalchemy import select
+
+from app.database import dispose, get_engine, initialize
 from app.pool import SearchPool
 
 logger = logging.getLogger(__name__)
@@ -112,8 +114,8 @@ async def liveness():
 def readiness():
     checks = {"postgres": False, "redis": False}
     try:
-        with connect() as conn:
-            conn.execute("SELECT 1")
+        with get_engine().connect() as connection:
+            connection.execute(select(1))
         checks["postgres"] = True
     except Exception:
         logger.exception("PostgreSQL readiness check failed")
