@@ -1,4 +1,6 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from app import database
@@ -91,6 +93,19 @@ def test_provider_keys_rotate_across_sequential_reservations(monkeypatch):
     second = pool._keys("tavily")
     assert first[0].value == "key-one"
     assert second[0].value == "key-two"
+
+
+def test_single_provider_key_remains_available_during_concurrent_reservations(monkeypatch):
+    reset_database(monkeypatch)
+    add_key("tavily", "only-key")
+    pool = SearchPool()
+    pool.sync_keys()
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        reservations = list(executor.map(lambda _: pool._keys("tavily"), range(32)))
+
+    assert len(reservations) == 32
+    assert all(keys and keys[0].value == "only-key" for keys in reservations)
 
 
 @pytest.mark.asyncio
