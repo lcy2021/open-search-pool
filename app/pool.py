@@ -45,21 +45,21 @@ class SearchPool:
             for provider in ("tavily", "brave"):
                 configured = settings.keys_for(provider)
                 configured_hashes = {hashlib.sha256(key.encode()).hexdigest() for key in configured}
-                conn.execute("UPDATE api_keys SET key_value='' WHERE provider=?", (provider,))
+                conn.execute("UPDATE api_keys SET key_value='' WHERE provider=%s", (provider,))
                 existing = conn.execute(
-                    "SELECT key_hash FROM api_keys WHERE provider=?", (provider,)
+                    "SELECT key_hash FROM api_keys WHERE provider=%s", (provider,)
                 ).fetchall()
                 for row in existing:
                     if row["key_hash"] not in configured_hashes:
                         conn.execute(
-                            "UPDATE api_keys SET enabled=0 WHERE provider=? AND key_hash=?",
+                            "UPDATE api_keys SET enabled=FALSE WHERE provider=%s AND key_hash=%s",
                             (provider, row["key_hash"]),
                         )
                 for key in configured:
                     digest = hashlib.sha256(key.encode()).hexdigest()
                     # New keys use the table default (enabled); existing admin choices persist.
                     conn.execute(
-                        "INSERT OR IGNORE INTO api_keys(provider,key_hash,key_value) VALUES(?,?, '')",
+                        "INSERT INTO api_keys(provider,key_hash,key_value) VALUES(%s,%s,'') ON CONFLICT(provider,key_hash) DO NOTHING",
                         (provider, digest),
                     )
 
@@ -69,7 +69,7 @@ class SearchPool:
         with database.connect() as conn:
             rows = conn.execute(
                 """SELECT id,provider,key_hash,cooldown_until,consecutive_failures
-                   FROM api_keys WHERE provider=? AND enabled=1 ORDER BY id""",
+                   FROM api_keys WHERE provider=%s AND enabled=1 ORDER BY id""",
                 (provider,),
             ).fetchall()
         records = [
@@ -90,7 +90,7 @@ class SearchPool:
         with database.connect() as conn:
             rows = conn.execute(
                 """SELECT provider, COUNT(*) total,
-                   SUM(CASE WHEN cooldown_until IS NULL OR cooldown_until<=? THEN 1 ELSE 0 END) ready,
+                   SUM(CASE WHEN cooldown_until IS NULL OR cooldown_until<=%s THEN 1 ELSE 0 END) ready,
                    SUM(total_requests) requests, SUM(total_errors) errors
                    FROM api_keys WHERE enabled=1 GROUP BY provider""",
                 (time.time(),),
@@ -102,7 +102,7 @@ class SearchPool:
                     usage = conn.execute(
                         """SELECT COUNT(*) requests,
                            SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) errors
-                           FROM request_logs WHERE provider=?""",
+                           FROM request_logs WHERE provider=%s""",
                         (name,),
                     ).fetchone()
                 statuses.setdefault(name, {
@@ -181,7 +181,7 @@ class SearchPool:
             conn.execute(
                 """INSERT INTO request_logs
                    (provider,key_id,query_hash,status,latency_ms,created_at,error_type)
-                   VALUES(?,NULL,?,?,?,?,?)""",
+                   VALUES(%s,NULL,%s,%s,%s,%s,%s)""",
                 (
                     provider, digest, "success" if success else "error",
                     latency_ms, now, error_type,
@@ -199,18 +199,18 @@ class SearchPool:
             if success:
                 conn.execute(
                     """UPDATE api_keys SET total_requests=total_requests+1,
-                       consecutive_failures=0,cooldown_until=NULL,last_used_at=? WHERE id=?""",
+                       consecutive_failures=0,cooldown_until=NULL,last_used_at=%s WHERE id=%s""",
                     (now, key.id),
                 )
             else:
                 conn.execute(
                     """UPDATE api_keys SET total_requests=total_requests+1,total_errors=total_errors+1,
-                       consecutive_failures=consecutive_failures+1,cooldown_until=?,last_used_at=? WHERE id=?""",
+                       consecutive_failures=consecutive_failures+1,cooldown_until=%s,last_used_at=%s WHERE id=%s""",
                     (now + cooldown, now, key.id),
                 )
             conn.execute(
                 """INSERT INTO request_logs
                    (provider,key_id,query_hash,status,latency_ms,created_at,error_type)
-                   VALUES(?,?,?,?,?,?,?)""",
+                   VALUES(%s,%s,%s,%s,%s,%s,%s)""",
                 (key.provider, key.id, digest, "success" if success else "error", latency_ms, now, error_type),
             )
