@@ -125,7 +125,8 @@ def mount_admin(app) -> Admin | None:
         return None
     app.add_middleware(SessionMiddleware, secret_key=settings.admin_secret_key,
                        same_site="lax", https_only=settings.environment.lower() == "production")
-    engine = create_engine(settings.database_url)
+    engine_url = settings.database_url.replace('postgresql://', 'postgresql+psycopg://', 1)
+    engine = create_engine(engine_url)
     admin = Admin(app, engine, title="Open Search Pool Admin",
                   authentication_backend=AdminAuth(secret_key=settings.admin_secret_key))
     admin.add_view(ApiKeyAdmin)
