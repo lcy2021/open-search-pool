@@ -64,4 +64,7 @@ async def test_pool_uses_free_provider_without_api_keys(tmp_path, monkeypatch):
 
     assert result.provider == "ddgs"
     assert result.results[0].title == "Free result"
-    assert pool.status()[0]["provider"] == "ddgs"
+    status = pool.status()[0]
+    assert status["provider"] == "ddgs"
+    assert status["requests"] == 1
+    assert status["errors"] == 0
