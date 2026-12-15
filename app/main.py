@@ -43,7 +43,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     description="A unified web search API with pooled provider keys and developer quotas.",
-    version="0.4.2",
+    version="0.4.3",
     lifespan=lifespan,
 )
 
@@ -52,6 +52,7 @@ class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     max_results: int = Field(default=5, ge=1, le=20)
     provider: Literal["auto", "tavily", "brave", "ddgs", "searxng"] = "auto"
+    strategy: Literal["free_first", "paid_first", "free_only", "paid_only"] = "free_first"
     search_depth: Literal["basic", "advanced"] = "basic"
     use_cache: bool = True
 
@@ -116,7 +117,7 @@ def readiness():
 @app.get("/health")
 def health():
     readiness()
-    return {"status": "ok", "service": "open-search-pool", "version": "0.4.2"}
+    return {"status": "ok", "service": "open-search-pool", "version": "0.4.3"}
 
 
 @app.get("/v1/providers")
@@ -204,7 +205,8 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
     try:
         result = await pool.search(
             request.query, request.max_results,
-            provider=request.provider, search_depth=request.search_depth,
+            provider=request.provider, strategy=request.strategy,
+            search_depth=request.search_depth,
         )
         payload = {
             "query": result.query,
