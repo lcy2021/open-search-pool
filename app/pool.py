@@ -53,13 +53,16 @@ class SearchPool:
                    FROM api_keys WHERE provider=? AND enabled=1 ORDER BY id""",
                 (provider,),
             ).fetchall()
-        records = [KeyRecord(r["id"], r["provider"], r["key_value"], r["cooldown_until"], r["consecutive_failures"]) for r in rows]
+        records = [
+            KeyRecord(r["id"], r["provider"], r["key_value"], r["cooldown_until"], r["consecutive_failures"])
+            for r in rows
+        ]
         ready = [k for k in records if k.cooldown_until is None or k.cooldown_until <= now]
-        if ready:
-            cursor = self._cursor.get(provider, 0) % len(ready)
-            self._cursor[provider] = cursor + 1
-            return ready[cursor:] + ready[:cursor]
-        return []
+        if not ready:
+            return []
+        cursor = self._cursor.get(provider, 0) % len(ready)
+        self._cursor[provider] = cursor + 1
+        return ready[cursor:] + ready[:cursor]
 
     def status(self) -> list[dict]:
         with database.connect() as conn:
@@ -74,42 +77,47 @@ class SearchPool:
 
     async def search(self, query: str, max_results: int, provider: str = "auto", **options) -> SearchResponse:
         order = [provider] if provider != "auto" else ["tavily", "brave"]
-        configured = [name for name in order if self._keys(name)]
-        if not configured:
+        candidates = {name: self._keys(name) for name in order}
+        if not any(candidates.values()):
             raise RuntimeError("No available API keys. Configure TAVILY_API_KEYS or BRAVE_API_KEYS.")
 
         errors: list[str] = []
-        for name in configured:
-            keys = self._keys(name)
+        for name in order:
+            keys = candidates[name]
             attempts = min(len(keys), max(1, settings.max_retries_per_provider))
             for key in keys[:attempts]:
                 started = time.monotonic()
-                error_type = None
                 try:
                     result = await self.providers[name].search(key.value, query, max_results, **options)
-                    self._record(key, success=True, latency_ms=int((time.monotonic() - started) * 1000), query=query)
+                    self._record(
+                        key, success=True,
+                        latency_ms=int((time.monotonic() - started) * 1000),
+                        query=query,
+                    )
                     return result
                 except ProviderError as exc:
-                    error_type = type(exc).__name__
                     errors.append(f"{name}: {exc}")
                     cooldown = settings.key_cooldown_seconds if exc.quota_exhausted or exc.retryable else 86400
-                    self._record(key, success=False, cooldown=cooldown, latency_ms=int((time.monotonic() - started) * 1000), query=query, error_type=error_type)
-                    if not exc.retryable and not exc.quota_exhausted:
-                        logger.warning("%s key disabled temporarily after non-retryable error", name)
-                    if exc.quota_exhausted:
-                        continue
-                    if not exc.retryable:
-                        continue
+                    self._record(
+                        key, success=False, cooldown=cooldown,
+                        latency_ms=int((time.monotonic() - started) * 1000),
+                        query=query, error_type=type(exc).__name__,
+                    )
+                    logger.warning("%s search attempt failed (%s)", name, type(exc).__name__)
         raise RuntimeError("All search attempts failed: " + "; ".join(errors[-8:]))
 
     @staticmethod
-    def _record(key: KeyRecord, success: bool, latency_ms: int, query: str, cooldown: int = 0, error_type: str | None = None) -> None:
+    def _record(
+        key: KeyRecord, success: bool, latency_ms: int, query: str,
+        cooldown: int = 0, error_type: str | None = None,
+    ) -> None:
         now = time.time()
         digest = hashlib.sha256(query.encode()).hexdigest()
         with database.connect() as conn:
             if success:
                 conn.execute(
-                    "UPDATE api_keys SET total_requests=total_requests+1, consecutive_failures=0, cooldown_until=NULL, last_used_at=? WHERE id=?",
+                    """UPDATE api_keys SET total_requests=total_requests+1,
+                       consecutive_failures=0,cooldown_until=NULL,last_used_at=? WHERE id=?""",
                     (now, key.id),
                 )
             else:
@@ -119,6 +127,8 @@ class SearchPool:
                     (now + cooldown, now, key.id),
                 )
             conn.execute(
-                "INSERT INTO request_logs(provider,key_id,query_hash,status,latency_ms,created_at,error_type) VALUES(?,?,?,?,?,?,?)",
+                """INSERT INTO request_logs
+                   (provider,key_id,query_hash,status,latency_ms,created_at,error_type)
+                   VALUES(?,?,?,?,?,?,?)""",
                 (key.provider, key.id, digest, "success" if success else "error", latency_ms, now, error_type),
             )
