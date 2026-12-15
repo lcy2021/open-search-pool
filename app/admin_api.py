@@ -56,7 +56,7 @@ class AdminSearchRequest(BaseModel):
 
 
 
-def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
+def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
     if not all((settings.admin_username, settings.admin_password, settings.admin_secret_key)):
         return None
     app.add_middleware(SessionMiddleware, secret_key=settings.admin_secret_key,
