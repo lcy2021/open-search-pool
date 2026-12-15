@@ -91,8 +91,16 @@ class SearchPool:
         statuses = {row["provider"]: dict(row) for row in rows}
         for name, provider in self.providers.items():
             if not getattr(provider, "requires_api_key", True):
+                with database.connect() as conn:
+                    usage = conn.execute(
+                        """SELECT COUNT(*) requests,
+                           SUM(CASE WHEN status='error' THEN 1 ELSE 0 END) errors
+                           FROM request_logs WHERE provider=?""",
+                        (name,),
+                    ).fetchone()
                 statuses.setdefault(name, {
-                    "provider": name, "total": 0, "ready": 1, "requests": 0, "errors": 0,
+                    "provider": name, "total": 0, "ready": 1,
+                    "requests": usage["requests"] or 0, "errors": usage["errors"] or 0,
                 })
         return list(statuses.values())
 
@@ -129,11 +137,15 @@ class SearchPool:
                     result = await implementation.search(
                         key.value if key else "", query, max_results, **options
                     )
+                    latency_ms = int((time.monotonic() - started) * 1000)
                     if key:
-                        self._record(key, True, int((time.monotonic() - started) * 1000), query)
+                        self._record(key, True, latency_ms, query)
+                    else:
+                        self._record_free(name, True, latency_ms, query)
                     return result
                 except ProviderError as exc:
                     errors.append(f"{name}: {exc}")
+                    latency_ms = int((time.monotonic() - started) * 1000)
                     if key:
                         if exc.retry_after_seconds is not None:
                             cooldown = exc.retry_after_seconds
@@ -144,11 +156,30 @@ class SearchPool:
                         else:
                             cooldown = settings.auth_failure_cooldown_seconds
                         self._record(
-                            key, False, int((time.monotonic() - started) * 1000),
-                            query, cooldown, type(exc).__name__,
+                            key, False, latency_ms, query, cooldown, type(exc).__name__,
                         )
+                    else:
+                        self._record_free(name, False, latency_ms, query, type(exc).__name__)
                     logger.warning("%s search attempt failed (%s)", name, type(exc).__name__)
         raise RuntimeError("All search attempts failed: " + "; ".join(errors[-8:]))
+
+    @staticmethod
+    def _record_free(
+        provider: str, success: bool, latency_ms: int, query: str,
+        error_type: str | None = None,
+    ) -> None:
+        now = time.time()
+        digest = hashlib.sha256(query.encode()).hexdigest()
+        with database.connect() as conn:
+            conn.execute(
+                """INSERT INTO request_logs
+                   (provider,key_id,query_hash,status,latency_ms,created_at,error_type)
+                   VALUES(?,NULL,?,?,?,?,?)""",
+                (
+                    provider, digest, "success" if success else "error",
+                    latency_ms, now, error_type,
+                ),
+            )
 
     @staticmethod
     def _record(
