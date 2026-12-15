@@ -136,6 +136,21 @@ def test_single_provider_key_remains_available_during_concurrent_reservations(mo
     assert all(keys and keys[0].value == "only-key" for keys in reservations)
 
 
+def test_multiple_provider_keys_rotate_under_concurrent_reservations(monkeypatch):
+    reset_database(monkeypatch)
+    add_key("tavily", "key-one")
+    add_key("tavily", "key-two")
+    pool = SearchPool()
+    pool.sync_keys()
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        reservations = list(executor.map(lambda _: pool._keys("tavily"), range(32)))
+
+    first_choices = [keys[0].value for keys in reservations]
+    assert first_choices.count("key-one") == 16
+    assert first_choices.count("key-two") == 16
+
+
 @pytest.mark.asyncio
 async def test_metrics_write_failure_does_not_repeat_successful_search(monkeypatch):
     reset_database(monkeypatch)
