@@ -92,6 +92,7 @@ See `.env.example`. Important settings:
 - `REDIS_URL`: Redis connection string.
 - `POSTGRES_PASSWORD`: Compose PostgreSQL password; use the same password in `DATABASE_URL`.
 - `CACHE_TTL_SECONDS`: Redis search-cache lifetime; zero disables search caching.
+- `REQUEST_LOG_RETENTION_DAYS`: retain provider request logs for this many days (default 30).
 - `REQUIRE_API_KEY`: keep true on public deployments.
 
 Keep `.env` private and never commit credentials. PostgreSQL and Redis data are persisted in named Docker volumes. Back up PostgreSQL; Redis is an operational cache/rate-limit store, not the durable usage ledger.
