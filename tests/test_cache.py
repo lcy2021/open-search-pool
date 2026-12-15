@@ -1,16 +1,21 @@
-from app.cache import TTLCache
+import fakeredis
+
+from app.cache import RedisCache, RedisRateLimiter
 
 
-def test_cache_round_trip():
-    cache = TTLCache(ttl=10, max_items=2)
-    key = cache.make_key({"q": "hello"})
-    cache.set(key, {"ok": True})
-    assert cache.get(key) == {"ok": True}
+def test_redis_cache_round_trip():
+    cache = RedisCache(ttl=10)
+    cache.client = fakeredis.FakeRedis(decode_responses=True)
+    cache.set("key", {"ok": True})
+    assert cache.get("key") == {"ok": True}
 
 
-def test_cache_evicts_oldest():
-    cache = TTLCache(ttl=10, max_items=1)
-    cache.set("a", {"v": 1})
-    cache.set("b", {"v": 2})
-    assert cache.get("a") is None
-    assert cache.get("b") == {"v": 2}
+def test_redis_rate_limiter_enforces_rolling_window():
+    client = fakeredis.FakeRedis(decode_responses=True)
+    limiter = RedisRateLimiter(client)
+    assert limiter.consume(42, 1) == 1
+    from fastapi import HTTPException
+    import pytest
+    with pytest.raises(HTTPException) as error:
+        limiter.consume(42, 1)
+    assert error.value.status_code == 429
