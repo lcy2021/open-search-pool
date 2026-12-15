@@ -1,12 +1,25 @@
 services:
   open-search-pool:
     build: .
-    ports:
-      - "8000:8000"
+    expose:
+      - "8000"
     env_file:
       - .env
     depends_on:
-      postgres:
+      gateway:
+    image: nginx:1.27-alpine
+    ports:
+      - "3622:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      dashboard:
+        condition: service_started
+      open-search-pool:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -22,8 +35,8 @@ services:
     build:
       context: .
       dockerfile: dashboard/Dockerfile
-    ports:
-      - "3633:3000"
+    expose:
+      - "3000"
     depends_on:
       open-search-pool:
         condition: service_healthy
