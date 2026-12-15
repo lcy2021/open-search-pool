@@ -5,7 +5,8 @@ A free-first, provider-agnostic web search API. It combines pooled commercial pr
 ## Core features
 
 - Unified FastAPI endpoint: `POST /v1/search`.
-- Multiple Tavily and Brave keys with round-robin selection, cooldowns and automatic failover.
+- Multiple Tavily and Brave keys with database-coordinated rotation across workers, cooldowns and automatic failover.
+- Request-level routing modes: `free_first`, `paid_first`, `free_only` and `paid_only`.
 - Free fallback adapters: DDGS and optional operator-managed SearXNG.
 - PostgreSQL is the durable source of truth for provider key state, developer API keys, daily usage and request logs.
 - Redis provides TTL search caching, concurrent identical-request coalescing and atomic rolling-window per-minute rate limiting.
@@ -40,12 +41,12 @@ Open http://localhost:8000/docs for the interactive API reference. The Compose s
 `POST /v1/search`
 
 ```json
-{"query":"open source search engines","max_results":5}
+{"query":"open source search engines","max_results":5,"strategy":"free_first"}
 ```
 
-Optional fields: `provider` (`auto`, `tavily`, `brave`, `ddgs`, `searxng`), `search_depth` (`basic` or `advanced`), and `use_cache`.
+Optional fields: `provider` (`auto`, `tavily`, `brave`, `ddgs`, `searxng`), `strategy` (`free_first`, `paid_first`, `free_only`, `paid_only`), `search_depth` (`basic` or `advanced`), and `use_cache`.
 
-In auto mode the service tries Tavily, Brave, DDGS, then SearXNG. It tries available keys for each paid provider before falling through to the next provider. A key is temporarily cooled down after quota, authentication or transient failures. Set `MAX_RETRIES_PER_PROVIDER=0` to try all available keys for that provider; a positive value caps the number of key attempts.
+When `provider=auto`, `free_first` (the default) tries DDGS and SearXNG before Tavily and Brave. `paid_first` reverses that order. `free_only` never calls paid providers; `paid_only` never calls free providers. An explicitly selected `provider` overrides the strategy. The service tries available keys for each paid provider before falling through to the next provider. A key is temporarily cooled down after quota, authentication or transient failures. Set `MAX_RETRIES_PER_PROVIDER=0` to try all available keys for that provider; a positive value caps the number of key attempts.
 
 Redis caches successful search results for `CACHE_TTL_SECONDS`. Concurrent requests for the same normalized request briefly wait for the first request to populate the cache. If cache operations fail, live search continues without caching. Redis remains required for authenticated per-minute rate limiting; the service fails closed with HTTP 503 if the limiter is unavailable.
 
