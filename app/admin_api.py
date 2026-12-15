@@ -189,9 +189,9 @@ def mount_admin_api(app: FastAPI, pool, cache=None) -> APIRouter | None:
             summary = conn.execute("""SELECT COUNT(*) total,
                 COUNT(*) FILTER(WHERE status='success') success,COUNT(*) FILTER(WHERE status='error') errors
                 FROM request_logs WHERE created_at >= %s""", (since,)).fetchone()
-            trend = conn.execute("SELECT date_trunc('" + bucket + "',to_timestamp(created_at)) bucket,"
+            trend = conn.execute("SELECT date_trunc(%s,to_timestamp(created_at)) bucket,"
                 "COUNT(*) requests,COUNT(*) FILTER(WHERE status='error') errors FROM request_logs "
-                "WHERE created_at >= %s GROUP BY bucket ORDER BY bucket", (since,)).fetchall()
+                "WHERE created_at >= %s GROUP BY bucket ORDER BY bucket", (bucket, since)).fetchall()
             providers = conn.execute("""SELECT provider,COUNT(*) requests,
                 COUNT(*) FILTER(WHERE status='success') success FROM request_logs
                 WHERE created_at >= %s GROUP BY provider ORDER BY requests DESC""", (since,)).fetchall()
