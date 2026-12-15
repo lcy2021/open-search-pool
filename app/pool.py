@@ -149,8 +149,22 @@ class SearchPool:
                     "errors": int(usage["errors"]) if usage else 0,
                 }
         return [statuses[name] for name in self.providers]
-    async def search(self, query: str, max_results: int, provider: str = "auto", **options) -> SearchResponse:
-        order = [provider] if provider != "auto" else ["tavily", "brave", "ddgs", "searxng"]
+    async def search(
+        self, query: str, max_results: int, provider: str = "auto",
+        strategy: str = "free_first", **options,
+    ) -> SearchResponse:
+        if provider != "auto":
+            order = [provider]
+        elif strategy == "free_first":
+            order = ["ddgs", "searxng", "tavily", "brave"]
+        elif strategy == "paid_first":
+            order = ["tavily", "brave", "ddgs", "searxng"]
+        elif strategy == "free_only":
+            order = ["ddgs", "searxng"]
+        elif strategy == "paid_only":
+            order = ["tavily", "brave"]
+        else:
+            raise ValueError("Unsupported routing strategy.")
         candidates: dict[str, list[KeyRecord | None]] = {}
         for name in order:
             implementation = self.providers.get(name)
