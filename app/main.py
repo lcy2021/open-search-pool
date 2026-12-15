@@ -58,7 +58,7 @@ class SearchRequest(BaseModel):
     @field_validator("query")
     @classmethod
     def normalize_query(cls, value: str) -> str:
-        value = value.strip()
+        value = " ".join(value.split())
         if not value:
             raise ValueError("query must contain non-whitespace characters")
         return value
