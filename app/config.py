@@ -8,7 +8,8 @@ class Settings(BaseSettings):
     environment: str = "development"
     host: str = "0.0.0.0"
     port: int = 8000
-    database_path: str = "./data/search_pool.db"
+    database_url: str = "postgresql://search_pool:search_pool@postgres:5432/search_pool"
+    redis_url: str = "redis://redis:6379/0"
     tavily_api_keys: str = ""
     brave_api_keys: str = ""
     ddgs_enabled: bool = True
