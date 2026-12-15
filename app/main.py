@@ -25,6 +25,15 @@ logging.basicConfig(level=settings.log_level.upper())
 pool = SearchPool()
 cache = RedisCache()
 rate_limiter = RedisRateLimiter(cache.client)
+
+
+def record_cache_metric(name: str) -> None:
+    try:
+        key = f"osp:metrics:cache_{name}"
+        cache.client.incr(key)
+        cache.client.expire(key, 90 * 86400)
+    except Exception:
+        logger.debug("Could not persist cache metric", exc_info=True)
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -185,7 +194,9 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
         try:
             cached = await run_in_threadpool(cache.get, cache_key)
             if cached is not None:
+                await run_in_threadpool(record_cache_metric, "hits")
                 return {**cached, "cached": True}
+            await run_in_threadpool(record_cache_metric, "misses")
             candidate_token = uuid.uuid4().hex
             if await run_in_threadpool(
                 cache.acquire_lock, cache_key, candidate_token,
@@ -197,6 +208,7 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
                     await asyncio.sleep(0.1)
                     cached = await run_in_threadpool(cache.get, cache_key)
                     if cached is not None:
+                        await run_in_threadpool(record_cache_metric, "hits")
                         return {**cached, "cached": True}
         except Exception:
             logger.warning("Redis cache unavailable; bypassing cache and request coalescing", exc_info=True)
