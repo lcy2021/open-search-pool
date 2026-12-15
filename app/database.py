@@ -78,8 +78,11 @@ def connect():
 def initialize() -> None:
     """Apply versioned schema migrations without dropping existing data."""
     with _initialize_lock:
-        config_path = Path(__file__).resolve().parent.parent / "alembic.ini"
-        config = Config(str(config_path))
+        config = Config()
+        config.set_main_option(
+            "script_location",
+            str(Path(__file__).resolve().parent.parent / "migrations"),
+        )
         url = _database_url().render_as_string(hide_password=False)
         config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
         command.upgrade(config, "head")
