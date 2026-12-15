@@ -12,6 +12,7 @@ A free-first, provider-agnostic search API. It combines API-key rotation for com
 - Provider-aware cooldowns, including `Retry-After` support for HTTP 429 responses.
 - SQLite persistence for API-key fingerprints, key state and request usage. Raw provider keys are never stored.
 - In-memory TTL cache, health endpoint and provider status endpoint.
+- Optional secured management dashboard powered by SQLAdmin (provider-key state and request logs).
 - Docker-ready; no paid dependency required to run the core service.
 
 > Free metasearch is not a guaranteed unlimited service. Upstream engines may rate-limit, block automated traffic, change availability or impose their own terms. For reliable production workloads, operate your own SearXNG instance and/or configure API providers.
@@ -61,6 +62,10 @@ SEARXNG_BASE_URL=http://searxng:8080
 ```
 
 The configured URL must be reachable from the Open Search Pool container. SearXNG's JSON format must be enabled or its API may return HTTP 403.
+
+## Admin dashboard
+
+The optional SQLAdmin dashboard is available at `/admin` only when all three settings are present: `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY`. Use a strong unique password and a long random session secret. If any setting is empty, the admin UI is not mounted. The dashboard never displays or edits provider API secrets; those remain in environment variables. It can enable/disable configured key fingerprints, adjust cooldowns, and inspect request logs.
 
 ## Configuration
 
