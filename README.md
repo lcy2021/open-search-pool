@@ -82,7 +82,7 @@ The dashboard includes:
 - **Reports:** request/error trends, provider success rates and error type distribution.
 - **Request logs:** filter by provider and status. Raw search queries are not stored; logs contain SHA-256 query hashes.
 
-Dashboard routes: `/` (dashboard/login), `/login`, `/logout`, and `/api/*` for dashboard APIs.\n\nThe admin console is available only when `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access.
+The Next.js dashboard owns `/`. Nginx forwards its internal `/backend/*` requests to FastAPI for session login/logout and authenticated dashboard APIs; the legacy embedded HTML dashboard has been removed.\n\nThe admin console is available only when `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access.
 
 ## Configuration
 
