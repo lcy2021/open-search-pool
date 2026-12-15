@@ -11,6 +11,7 @@ from app.auth import (
     authenticate_client,
     consume_quota,
     create_client_key,
+    get_client_usage,
     list_client_keys,
     revoke_client_key,
     verify_admin_token,
@@ -100,6 +101,13 @@ async def delete_api_key(client_id: int):
     if not revoke_client_key(client_id):
         raise HTTPException(status_code=404, detail="API key not found.")
     return {"revoked": True, "id": client_id}
+
+
+@app.get("/v1/usage")
+async def usage(client_id: int | None = Depends(get_client_id)):
+    if client_id is None:
+        raise HTTPException(status_code=401, detail="Usage requires an API key.")
+    return get_client_usage(client_id)
 
 
 @app.post("/v1/search")
