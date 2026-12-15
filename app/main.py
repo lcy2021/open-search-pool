@@ -162,7 +162,6 @@ async def usage(client_id: int | None = Depends(get_client_id)):
 
 @app.post("/v1/search")
 async def search(request: SearchRequest, client_id: int | None = Depends(get_client_id)):
-    # Quota and rate limits are enforced before cache access so cache hits are metered too.
     try:
         consume_quota(client_id, rate_limiter)
     except HTTPException:
@@ -171,24 +170,49 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
         logger.exception("Quota enforcement failed")
         raise HTTPException(status_code=503, detail="Quota service is temporarily unavailable.") from exc
 
+    cache_enabled = request.use_cache and settings.cache_ttl_seconds > 0
     cache_payload = request.model_dump(exclude={"use_cache"})
     cache_key = cache.make_key(cache_payload)
-    if request.use_cache:
+    lock_token = None
+
+    if cache_enabled:
         try:
             cached = cache.get(cache_key)
             if cached is not None:
                 return {**cached, "cached": True}
+            candidate_token = uuid.uuid4().hex
+            if cache.acquire_lock(
+                cache_key, candidate_token,
+                max(30, int(settings.request_timeout_seconds) + 10),
+            ):
+                lock_token = candidate_token
+            else:
+                for _ in range(20):
+                    await asyncio.sleep(0.1)
+                    cached = cache.get(cache_key)
+                    if cached is not None:
+                        return {**cached, "cached": True}
         except Exception:
-            # Cache is an optimization: a Redis cache outage must not take search offline.
-            logger.warning("Redis cache read failed; bypassing cache", exc_info=True)
+            logger.warning("Redis cache unavailable; bypassing cache and request coalescing", exc_info=True)
+            lock_token = None
 
     try:
         result = await pool.search(
-            request.query,
-            request.max_results,
-            provider=request.provider,
-            search_depth=request.search_depth,
+            request.query, request.max_results,
+            provider=request.provider, search_depth=request.search_depth,
         )
+        payload = {
+            "query": result.query,
+            "provider": result.provider,
+            "results": [item.__dict__ for item in result.results],
+            "cached": False,
+        }
+        if cache_enabled:
+            try:
+                cache.set(cache_key, payload)
+            except Exception:
+                logger.warning("Redis cache write failed; returning live search result", exc_info=True)
+        return payload
     except RuntimeError as exc:
         message = str(exc)
         status_code = 503 if "No available API keys or search providers" in message else 502
@@ -196,19 +220,12 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
     except Exception as exc:
         logger.exception("Unexpected search orchestration failure")
         raise HTTPException(status_code=502, detail="Search provider orchestration failed.") from exc
-
-    payload = {
-        "query": result.query,
-        "provider": result.provider,
-        "results": [item.__dict__ for item in result.results],
-        "cached": False,
-    }
-    if request.use_cache:
-        try:
-            cache.set(cache_key, payload)
-        except Exception:
-            logger.warning("Redis cache write failed; returning live search result", exc_info=True)
-    return payload
+    finally:
+        if lock_token:
+            try:
+                cache.release_lock(cache_key, lock_token)
+            except Exception:
+                logger.warning("Could not release Redis search lock", exc_info=True)
 
 
 mount_admin(app)
