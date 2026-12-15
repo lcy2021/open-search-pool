@@ -15,8 +15,9 @@ def test_admin_dashboard_routes_are_mounted(monkeypatch):
     monkeypatch.setattr(settings, "admin_password", "password")
     monkeypatch.setattr(settings, "admin_secret_key", "a-long-test-secret")
     app = FastAPI()
-    mount_admin(app, object())
-    paths = {route.path for route in app.routes}
+    router = mount_admin(app, object())
+    assert router is not None
+    paths = {route.path for route in router.routes if hasattr(route, "path")}
     assert "/" in paths
     assert "/api/test" in paths
     assert "/api/keys" in paths
