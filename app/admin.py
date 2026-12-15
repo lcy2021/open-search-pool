@@ -77,6 +77,8 @@ class ApiKeyAdmin(ModelView, model=ApiKeyRecord):
     ]
     column_searchable_list = [ApiKeyRecord.provider, ApiKeyRecord.key_hash]
     form_columns = [ApiKeyRecord.enabled, ApiKeyRecord.cooldown_until]
+    column_details_list = column_list
+    column_export_list = column_list
     can_create = False
     can_delete = False
     can_view_details = True
