@@ -61,8 +61,10 @@ class ProviderKeyRepository:
                 ApiKey.provider,
                 func.count().label("total"),
                 func.sum(
-                    (ApiKey.cooldown_until.is_(None) | (ApiKey.cooldown_until <= now))
-                    .cast(ApiKey.id.type)
+                    case(
+                        (ApiKey.cooldown_until.is_(None) | (ApiKey.cooldown_until <= now), 1),
+                        else_=0,
+                    )
                 ).label("ready"),
                 func.coalesce(func.sum(ApiKey.total_requests), 0).label("requests"),
                 func.coalesce(func.sum(ApiKey.total_errors), 0).label("errors"),
