@@ -33,12 +33,15 @@ def run_migrations_online() -> None:
     )
     try:
         with connectable.connect() as connection:
-            # Multiple API replicas may start together. A PostgreSQL advisory
-            # lock ensures only one process applies schema revisions at a time.
+            # Session-level advisory locks survive transaction commits. Commit
+            # the lock-acquisition transaction before Alembic starts its own
+            # migration transaction, otherwise closing the connection can
+            # roll back the schema changes along with the lock operation.
             connection.execute(
                 text("SELECT pg_advisory_lock(:lock_id)"),
                 {"lock_id": _MIGRATION_LOCK_ID},
             )
+            connection.commit()
             try:
                 context.configure(
                     connection=connection,
@@ -48,10 +51,13 @@ def run_migrations_online() -> None:
                 with context.begin_transaction():
                     context.run_migrations()
             finally:
+                if connection.in_transaction():
+                    connection.rollback()
                 connection.execute(
                     text("SELECT pg_advisory_unlock(:lock_id)"),
                     {"lock_id": _MIGRATION_LOCK_ID},
                 )
+                connection.commit()
     finally:
         connectable.dispose()
 
