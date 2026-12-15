@@ -1,0 +1,1 @@
+Schema changes are managed with Alembic. Add new revisions under versions/. The initial migration is idempotent and adopts databases created by the legacy initializer without dropping data.
