@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from app.admin import mount_admin
 from app.auth import (
@@ -79,7 +80,7 @@ class CreateKeyRequest(BaseModel):
         return value
 
 
-async def get_client_id(
+def get_client_id(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> int | None:
     return authenticate_client(credentials.credentials if credentials else None)
@@ -95,7 +96,7 @@ async def liveness():
 
 
 @app.get("/health/ready")
-async def readiness():
+def readiness():
     checks = {"postgres": False, "redis": False}
     try:
         with connect() as conn:
@@ -113,13 +114,13 @@ async def readiness():
 
 
 @app.get("/health")
-async def health():
-    await readiness()
+def health():
+    readiness()
     return {"status": "ok", "service": "open-search-pool", "version": "0.4.1"}
 
 
 @app.get("/v1/providers")
-async def providers():
+def providers():
     try:
         return {"providers": pool.status()}
     except Exception as exc:
@@ -128,7 +129,7 @@ async def providers():
 
 
 @app.post("/v1/admin/keys", dependencies=[Depends(require_admin)])
-async def issue_api_key(request: CreateKeyRequest):
+def issue_api_key(request: CreateKeyRequest):
     raw_key, metadata = create_client_key(
         request.name, request.daily_limit, request.rate_limit_per_minute
     )
@@ -140,19 +141,19 @@ async def issue_api_key(request: CreateKeyRequest):
 
 
 @app.get("/v1/admin/keys", dependencies=[Depends(require_admin)])
-async def get_api_keys():
+def get_api_keys():
     return {"keys": list_client_keys()}
 
 
 @app.delete("/v1/admin/keys/{client_id}", dependencies=[Depends(require_admin)])
-async def delete_api_key(client_id: int):
+def delete_api_key(client_id: int):
     if not revoke_client_key(client_id):
         raise HTTPException(status_code=404, detail="API key not found.")
     return {"revoked": True, "id": client_id}
 
 
 @app.get("/v1/usage")
-async def usage(client_id: int | None = Depends(get_client_id)):
+def usage(client_id: int | None = Depends(get_client_id)):
     if client_id is None:
         raise HTTPException(status_code=401, detail="Usage requires an API key.")
     try:
@@ -167,7 +168,7 @@ async def usage(client_id: int | None = Depends(get_client_id)):
 @app.post("/v1/search")
 async def search(request: SearchRequest, client_id: int | None = Depends(get_client_id)):
     try:
-        consume_quota(client_id, rate_limiter)
+        await run_in_threadpool(consume_quota, client_id, rate_limiter)
     except HTTPException:
         raise
     except Exception as exc:
@@ -181,19 +182,19 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
 
     if cache_enabled:
         try:
-            cached = cache.get(cache_key)
+            cached = await run_in_threadpool(cache.get, cache_key)
             if cached is not None:
                 return {**cached, "cached": True}
             candidate_token = uuid.uuid4().hex
-            if cache.acquire_lock(
-                cache_key, candidate_token,
+            if await run_in_threadpool(
+                cache.acquire_lock, cache_key, candidate_token,
                 max(30, int(settings.request_timeout_seconds) + 10),
             ):
                 lock_token = candidate_token
             else:
                 for _ in range(20):
                     await asyncio.sleep(0.1)
-                    cached = cache.get(cache_key)
+                    cached = await run_in_threadpool(cache.get, cache_key)
                     if cached is not None:
                         return {**cached, "cached": True}
         except Exception:
@@ -213,7 +214,7 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
         }
         if cache_enabled:
             try:
-                cache.set(cache_key, payload)
+                await run_in_threadpool(cache.set, cache_key, payload)
             except Exception:
                 logger.warning("Redis cache write failed; returning live search result", exc_info=True)
         return payload
@@ -227,7 +228,7 @@ async def search(request: SearchRequest, client_id: int | None = Depends(get_cli
     finally:
         if lock_token:
             try:
-                cache.release_lock(cache_key, lock_token)
+                await run_in_threadpool(cache.release_lock, cache_key, lock_token)
             except Exception:
                 logger.warning("Could not release Redis search lock", exc_info=True)
 
