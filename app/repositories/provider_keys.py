@@ -75,6 +75,20 @@ class ProviderKeyRepository:
         return [dict(row) for row in rows]
 
 
+    def counts_by_provider(self, session: Session, now: float) -> list[dict]:
+        rows = session.execute(
+            select(
+                ApiKey.provider,
+                func.count().label("total_keys"),
+                func.count().filter(
+                    ApiKey.enabled.is_(True)
+                    & (ApiKey.cooldown_until.is_(None) | (ApiKey.cooldown_until <= now))
+                    & (ApiKey.key_value != "")
+                ).label("ready_keys"),
+            ).where(ApiKey.key_value != "").group_by(ApiKey.provider)
+        ).mappings()
+        return [dict(row) for row in rows]
+
     def list_all(self, session: Session) -> list[dict]:
         rows = session.execute(
             select(
