@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.admin import DASHBOARD, mount_admin
+from app.admin import mount_admin
 from app.config import settings
 
 
@@ -18,14 +18,13 @@ def test_admin_dashboard_routes_are_mounted(monkeypatch):
     router = mount_admin(app, object())
     assert router is not None
     paths = {route.path for route in router.routes if hasattr(route, "path")}
-    assert "/" in paths
+    assert "/" not in paths
+    assert "/login" in paths
+    assert "/logout" in paths
     assert "/api/test" in paths
     assert "/api/keys" in paths
     assert "/api/health/providers" in paths
     assert "/api/system/status" in paths
-    assert "系统状态" in DASHBOARD
-    assert "go('health',this)" in DASHBOARD
-    assert "Provider 健康" in DASHBOARD
 
 
 def test_provider_keys_are_encrypted_and_masked(monkeypatch):
