@@ -9,3 +9,10 @@ __pycache__/
 .coverage
 dist/
 build/
+
+# Next.js dashboard (local install / build)
+dashboard/node_modules/
+dashboard/.next/
+dashboard/next-env.d.ts
+dashboard/package-lock.json
+

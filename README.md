@@ -25,17 +25,17 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Open the Next.js admin console at http://localhost:3622/. Sign in with the admin credentials, then open **Provider & Keys** to add Tavily or Brave API keys. The API is available through the same gateway at http://localhost:3622/v1/search, and Swagger docs are at http://localhost:3622/docs. Only port 3622 is published on the host; Nginx routes dashboard traffic to Next.js and API/health/docs traffic to FastAPI over the private Docker network. Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
+Open the Next.js admin console at http://localhost:3000/. Sign in with the admin credentials, then open **Provider & Keys** to add Tavily or Brave API keys. The API is at http://localhost:8000/v1/search, and Swagger docs are at http://localhost:8000/docs. Dashboard `/backend/*` rewrites go to FastAPI via `BACKEND_URL` (Compose sets `http://open-search-pool:8000`). Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
 
 Check readiness:
 
 ```bash
-curl http://localhost:3622/health/live
-curl http://localhost:3622/health/ready
-curl http://localhost:3622/v1/providers
+curl http://localhost:8000/health/live
+curl http://localhost:8000/health/ready
+curl http://localhost:8000/v1/providers
 ```
 
-The interactive API reference is at http://localhost:3622/docs.
+The interactive API reference is at http://localhost:8000/docs.
 
 ## Search API
 
@@ -56,7 +56,7 @@ Redis caches successful search results for `CACHE_TTL_SECONDS`. Redis remains re
 Set `ADMIN_API_TOKEN` and issue a developer key:
 
 ```bash
-curl -X POST http://localhost:3622/v1/admin/keys \
+curl -X POST http://localhost:8000/v1/admin/keys \
   -H "X-Admin-Token: YOUR_ADMIN_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name":"my-app","daily_limit":1000,"rate_limit_per_minute":60}'
@@ -65,7 +65,7 @@ curl -X POST http://localhost:3622/v1/admin/keys \
 Use the returned key:
 
 ```bash
-curl -X POST http://localhost:3622/v1/search \
+curl -X POST http://localhost:8000/v1/search \
   -H "Authorization: Bearer osp_YOUR_CLIENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"open source AI frameworks"}'
@@ -82,7 +82,9 @@ The dashboard includes:
 - **Reports:** request/error trends, provider success rates and error type distribution.
 - **Request logs:** filter by provider and status. Raw search queries are not stored; logs contain SHA-256 query hashes.
 
-The Next.js dashboard owns `/`. Nginx forwards its internal `/backend/*` requests to FastAPI for session login/logout and authenticated dashboard APIs; the legacy embedded HTML dashboard has been removed.\n\nThe admin console is available only when `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access.
+The Next.js dashboard owns `/`. Its `/backend/*` rewrites proxy to FastAPI for session login/logout and authenticated dashboard APIs; the legacy embedded HTML dashboard has been removed.
+
+The admin console is available only when `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SECRET_KEY` are configured. In production, expose it only over HTTPS and restrict network access.
 
 ## Configuration
 
@@ -101,36 +103,85 @@ Keep `.env` private. PostgreSQL and Redis data are persisted in named Docker vol
 
 ## Development
 
-For day-to-day work, only Postgres and Redis run in Docker. FastAPI and the Next.js dashboard run on the host with hot reload.
-
-**Windows (PowerShell):** `.\scripts\dev.ps1` — or `deps` / `api` / `dashboard` as the first argument.
-
-**macOS / Linux:** `./scripts/dev.sh` — same arguments.
+For day-to-day work, only Postgres and Redis run in Docker. FastAPI and the Next.js dashboard run on the host with hot reload. Start each process in its own terminal.
 
 | Process | URL |
 |---------|-----|
 | Dashboard | http://127.0.0.1:3000 |
 | API / docs | http://127.0.0.1:8000/docs |
-| Postgres | `127.0.0.1:5432` |
-| Redis | `127.0.0.1:6379` |
+| Postgres | `127.0.0.1:5433` (host; container still uses 5432) |
+| Redis | `127.0.0.1:6380` (host; container still uses 6379) |
 
-The API scripts override `DATABASE_URL` / `REDIS_URL` to `127.0.0.1` so you can keep the Compose host names (`postgres` / `redis`) in `.env` for full-stack Docker. The dashboard uses `BACKEND_URL=http://127.0.0.1:8000` so `/backend/*` rewrites hit local FastAPI.
+Host ports `5433` / `6380` avoid clashing with other local stacks that already use `5432` / `6379`. Keep Compose service hostnames (`postgres` / `redis`) in `.env` for full-stack Docker; override URLs only when running the API on the host.
 
-Manual equivalent:
+### 1. Postgres and Redis
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
-python -m venv .venv && source .venv/bin/activate   # Windows: .\.venv\Scripts\Activate.ps1
+```
+
+### 2. FastAPI (host)
+
+```bash
+python -m venv .venv
+# Windows: .\.venv\Scripts\Activate.ps1
+# macOS / Linux: source .venv/bin/activate
 pip install -e ".[dev]"
-# set DATABASE_URL and REDIS_URL to 127.0.0.1, then:
+```
+
+Point the API at the published host ports. Replace `USER`, `PASSWORD`, and `DB` with `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` from `.env`:
+
+```powershell
+# Windows (PowerShell)
+$env:DATABASE_URL = "postgresql://USER:PASSWORD@127.0.0.1:5433/DB"
+$env:REDIS_URL = "redis://127.0.0.1:6380/0"
+$env:ENVIRONMENT = "development"
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-cd dashboard && BACKEND_URL=http://127.0.0.1:8000 npm run dev
+```
+
+```bash
+# macOS / Linux
+export DATABASE_URL="postgresql://USER:PASSWORD@127.0.0.1:5433/DB"
+export REDIS_URL="redis://127.0.0.1:6380/0"
+export ENVIRONMENT=development
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+### 3. Next.js dashboard (host)
+
+```bash
+cd dashboard
+npm install   # first time only
+# Windows (PowerShell):
+$env:BACKEND_URL = "http://127.0.0.1:8000"
+# macOS / Linux: export BACKEND_URL=http://127.0.0.1:8000
+npm run dev
+```
+
+`BACKEND_URL` makes dashboard `/backend/*` rewrites hit local FastAPI.
+
+### 4. Tests
+
+```bash
 pytest
 ```
 
-Use full `docker compose up --build -d` when you need the Nginx gateway and production-like layout on port 3622.
-
 PostgreSQL integration tests are skipped unless `TEST_DATABASE_URL` points to a disposable test database. Never point it at production data.
+
+### Full stack (Docker)
+
+Use `docker compose up --build -d` to run API (`:8000`), dashboard (`:3000`), Postgres and Redis together.
+
+## Project structure
+
+```
+app/                 FastAPI service
+dashboard/           Next.js admin console
+migrations/          Alembic migrations
+tests/               Pytest suite
+docker-compose.yml   Full stack
+docker-compose.dev.yml  Host-published Postgres/Redis ports
+```
 
 ## License
 

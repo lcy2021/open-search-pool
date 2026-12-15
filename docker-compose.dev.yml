@@ -2,15 +2,16 @@
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
 #
+# Host ports avoid the common 5432/6379 clash with other local stacks.
 # Keep using the main .env for credentials. Point local processes at localhost:
-#   DATABASE_URL=postgresql://search_pool:<password>@127.0.0.1:5432/search_pool
-#   REDIS_URL=redis://127.0.0.1:6379/0
+#   DATABASE_URL=postgresql://search_pool:<password>@127.0.0.1:5433/search_pool
+#   REDIS_URL=redis://127.0.0.1:6380/0
 
 services:
   postgres:
     ports:
-      - "5432:5432"
+      - "5433:5432"
 
   redis:
     ports:
-      - "6379:6379"
+      - "6380:6379"
