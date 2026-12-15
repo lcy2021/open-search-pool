@@ -1,0 +1,12 @@
+services:
+  open-search-pool:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - search_pool_data:/app/data
+    restart: unless-stopped
+volumes:
+  search_pool_data:
