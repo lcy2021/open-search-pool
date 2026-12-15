@@ -40,7 +40,7 @@ def _authenticated(request: Request) -> None:
 
 
 LOGIN = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Search Pool</title><style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1020;color:#edf2fc;font:15px system-ui}.panel{width:min(420px,calc(100% - 32px));padding:38px;background:#151f33;border:1px solid #2b3954;border-radius:20px}h1{margin:0 0 8px}p{color:#98a7c2}label{display:block;margin:18px 0 7px;color:#b8c5dc}input{width:100%;padding:13px;border:1px solid #34425f;border-radius:10px;background:#0e1729;color:white}button{width:100%;margin-top:24px;padding:13px;border:0;border-radius:10px;background:#7182ff;color:white;font-weight:700}.error{color:#ff8f9c}</style><body><form class="panel" method="post" action="/admin/login"><h1>Open Search Pool</h1><p>管理控制台 · 请登录以继续</p>{error}<label>用户名</label><input name="username" autocomplete="username" required><label>密码</label><input name="password" type="password" autocomplete="current-password" required><button>登录控制台</button></form></body></html>"""
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1020;color:#edf2fc;font:15px system-ui}.panel{width:min(420px,calc(100% - 32px));padding:38px;background:#151f33;border:1px solid #2b3954;border-radius:20px}h1{margin:0 0 8px}p{color:#98a7c2}label{display:block;margin:18px 0 7px;color:#b8c5dc}input{width:100%;padding:13px;border:1px solid #34425f;border-radius:10px;background:#0e1729;color:white}button{width:100%;margin-top:24px;padding:13px;border:0;border-radius:10px;background:#7182ff;color:white;font-weight:700}.error{color:#ff8f9c}</style><body><form class="panel" method="post" action="/login"><h1>Open Search Pool</h1><p>管理控制台 · 请登录以继续</p>{error}<label>用户名</label><input name="username" autocomplete="username" required><label>密码</label><input name="password" type="password" autocomplete="current-password" required><button>登录控制台</button></form></body></html>"""
 
 DASHBOARD = r"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Search Pool</title><style>
 :root{--bg:#0b1020;--panel:#151f33;--line:#2a3954;--muted:#91a1bd;--text:#edf2fc;--blue:#7888ff;--green:#39c99a;--red:#ff7185}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui}.layout{display:flex;min-height:100vh}.side{width:220px;background:#0e1729;border-right:1px solid var(--line);padding:24px 15px}.brand{font-size:17px;font-weight:750;padding:0 10px 30px}.logo{display:inline-grid;place-items:center;background:#6576ee;border-radius:9px;width:32px;height:32px;margin-right:8px}.nav button{display:block;width:100%;padding:13px;text-align:left;border:0;border-radius:9px;background:none;color:#aab8ce;margin:3px 0;cursor:pointer}.nav button.active,.nav button:hover{background:#202d49;color:white}.main{flex:1;min-width:0;max-width:1500px;margin:auto;padding:28px 32px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.top h1{margin:0;font-size:25px}.muted{color:var(--muted)}.btn{border:1px solid var(--line);border-radius:9px;padding:9px 13px;background:#1b2942;color:white;cursor:pointer}.primary{background:var(--blue);border-color:var(--blue)}.danger{color:#ff9aaa}.grid{display:grid;gap:15px}.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:15px}.two{grid-template-columns:1.5fr 1fr}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}.stat-label{color:#9aaac3;font-size:12px}.value{font-size:28px;font-weight:750;margin:13px 0 3px}.page{display:none}.page.active{display:block}.card h3{font-size:14px;margin:0 0 16px}.chart{height:230px;width:100%}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;padding:12px;border-bottom:1px solid #28364f;font-size:12px}th{color:#8293af;font-weight:600}.table{overflow:auto}.pill{border-radius:20px;padding:4px 8px;background:#26344d;color:#b8c7ed;font-size:10px}.ok{background:#143c37;color:#5fe0b4}.bad{background:#482532;color:#ff9cab}.field{margin:12px 0}.field label{display:block;color:#9eacc4;font-size:12px;margin-bottom:7px}.field input,.field select,.field textarea{width:100%;padding:11px;border:1px solid #34425d;border-radius:9px;background:#0e1729;color:white}.field textarea{min-height:100px}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.result{background:#0a1222;border:1px solid #2b3954;border-radius:9px;padding:14px;max-height:450px;overflow:auto;white-space:pre-wrap;font:12px/1.6 monospace}.toolbar{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}.toolbar select{background:#111b2e;color:white;padding:9px;border:1px solid var(--line);border-radius:8px}.notice{padding:12px;background:#1d2b46;color:#b8c6ed;border-radius:9px;margin:12px 0;font-size:12px}.barrow{display:flex;gap:12px;align-items:center;margin:17px 0}.barrow b{width:75px;text-transform:capitalize}.bar{height:8px;background:#293750;border-radius:20px;flex:1;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#7484ff,#43c5ae)}.empty{text-align:center;padding:24px;color:#8191ab}.modal{display:none;position:fixed;inset:0;background:#000b;place-items:center;padding:20px}.modal.open{display:grid}.modal form{width:min(480px,100%);background:var(--panel);padding:24px;border-radius:15px;border:1px solid var(--line)}@media(max-width:950px){.stats{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}@media(max-width:650px){.side{width:62px;padding:15px 7px}.brand{font-size:0;padding:0 5px 20px}.nav button{text-align:center;font-size:0;padding:14px 3px}.nav button:before{content:attr(data-icon);font-size:17px}.main{padding:18px 12px}.formgrid{grid-template-columns:1fr}.stats{gap:8px}.value{font-size:22px}.card{padding:13px}}
@@ -53,7 +53,7 @@ DASHBOARD = r"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><m
 </main></div><div class="modal" id="modal"><form onsubmit="savekey(event)"><h3>添加 Provider Key</h3><div class="field"><label>Provider</label><select id="newprovider"><option value="tavily">Tavily</option><option value="brave">Brave</option></select></div><div class="field"><label>API Key</label><input id="newkey" type="password" autocomplete="off" required></div><div class="notice">保存后密钥只显示掩码，后台无法读取原文。</div><div id="keymsg"></div><button class="btn" type="button" onclick="modal(false)">取消</button> <button class="btn primary">保存</button></form></div>
 <script>
 const el=id=>document.getElementById(id);const fmt=n=>Number(n||0).toLocaleString();const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'0%';const date=n=>n?new Date(n*1000).toLocaleString():'—';
-async function api(path,opt){let r=await fetch('/admin/api'+path,{headers:{'Content-Type':'application/json'},...opt});if(r.status===401){location='/admin';throw Error('登录已过期')}let d=await r.json();if(!r.ok)throw Error(d.detail||'请求失败');return d}
+async function api(path,opt){let r=await fetch('/api'+path,{headers:{'Content-Type':'application/json'},...opt});if(r.status===401){location='/admin';throw Error('登录已过期')}let d=await r.json();if(!r.ok)throw Error(d.detail||'请求失败');return d}
 function go(p,b){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x===b));el('title').textContent=({overview:'数据概览',testing:'请求测试',keys:'服务商 & Keys',reports:'报表分析',logs:'请求日志'})[p];if(p==='overview')overview();if(p==='keys')loadkeys();if(p==='reports')reports();if(p==='logs')logs()}
 function chart(id,labels,vals,errs){let c=el(id),ctx=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight,d=window.devicePixelRatio||1;c.width=w*d;c.height=h*d;ctx.scale(d,d);let max=Math.max(1,...vals,...(errs||[])),L=32,T=12,B=25,IW=w-L-8,IH=h-T-B;ctx.font='10px system-ui';ctx.fillStyle='#8293af';ctx.strokeStyle='#293750';for(let j=0;j<4;j++){let y=T+IH*j/3;ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(w-8,y);ctx.stroke();ctx.fillText(Math.round(max*(1-j/3)),2,y+3)}function line(a,color){ctx.beginPath();a.forEach((v,i)=>{let x=L+(a.length<2?IW/2:IW*i/(a.length-1)),y=T+IH*(1-v/max);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke()}line(vals,'#8290ff');if(errs)line(errs,'#f17b8c');labels.forEach((x,i)=>{if(i%Math.max(1,Math.ceil(labels.length/6))===0){ctx.fillStyle='#8293af';ctx.fillText(x,L+IW*i/Math.max(1,labels.length-1)-10,h-5)}})}
 function bars(id,rows,metric){let sum=rows.reduce((a,x)=>a+(x[metric]||0),0)||1;el(id).innerHTML=rows.map(x=>'<div class="barrow"><b>'+x.provider+'</b><div class="bar"><i style="width:'+(100*(x[metric]||0)/sum)+'%"></i></div><span>'+fmt(x[metric])+'</span></div>').join('')||'<div class="empty">暂无数据</div>'}
@@ -65,7 +65,7 @@ async function loadkeys(){try{let d=await api('/keys');el('keytable').innerHTML=
 async function togglekey(id,v){await api('/keys/'+id,{method:'PATCH',body:JSON.stringify({enabled:v})});loadkeys()}async function delkey(id){if(confirm('确定删除这个 Key？')){await api('/keys/'+id,{method:'DELETE'});loadkeys()}}
 async function reports(){try{let d=await api('/reports?hours='+el('reportrange').value);el('rtotal').textContent=fmt(d.total);el('rok').textContent=fmt(d.success);el('rfail').textContent=fmt(d.errors);el('rerrpct').textContent=pct(d.errors,d.total);el('rcache').textContent=d.cache_hit_rate+'%';chart('rtrend',d.trend.map(x=>x.label),d.trend.map(x=>x.requests),d.trend.map(x=>x.errors));el('rproviders').innerHTML=d.providers.map(x=>'<div class="barrow"><b>'+x.provider+'</b><div class="bar"><i style="width:'+x.success_rate+'%"></i></div><span>'+x.success_rate+'%</span></div>').join('')||'<div class="empty">暂无数据</div>';el('errors').innerHTML=d.error_types.map(x=>'<div class="barrow"><b>'+x.error_type+'</b><div class="bar"><i style="width:'+100*x.count/Math.max(1,d.errors)+'%"></i></div><span>'+x.count+'</span></div>').join('')||'<div class="empty">暂无错误记录</div>'}catch(e){console.error(e)}}
 async function logs(){try{let q=new URLSearchParams();if(el('logprovider').value)q.set('provider',el('logprovider').value);if(el('logstatus').value)q.set('status',el('logstatus').value);let d=await api('/logs?'+q);el('logtable').innerHTML=d.logs.map(x=>'<tr><td>'+date(x.created_at)+'</td><td>'+x.provider+'</td><td><span class="pill '+(x.status==='success'?'ok':'bad')+'">'+x.status+'</span></td><td>'+x.latency_ms+' ms</td><td>'+x.query_hash.slice(0,16)+'…</td><td>'+(x.error_type||'—')+'</td></tr>').join('')||'<tr><td colspan="6" class="empty">暂无日志</td></tr>'}catch(e){console.error(e)}}
-async function refresh(){overview()}fetch('/admin/api/overview').then(()=>overview()).catch(()=>{});
+async function refresh(){overview()}fetch('/api/overview').then(()=>overview()).catch(()=>{});
 </script></body></html>"""
 
 
@@ -94,13 +94,13 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
                        same_site="lax", https_only=settings.environment.lower() == "production")
     router = APIRouter()
 
-    @router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+    @router.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def login_page(request: Request):
         if request.session.get("admin_authenticated") is True:
             return HTMLResponse(DASHBOARD)
         return HTMLResponse(LOGIN.replace("{error}", ""))
 
-    @router.post("/admin/login", response_class=HTMLResponse, include_in_schema=False)
+    @router.post("/login", response_class=HTMLResponse, include_in_schema=False)
     async def login(request: Request):
         form = await request.form()
         valid = secrets.compare_digest(str(form.get("username", "")), settings.admin_username)
@@ -111,12 +111,12 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
         request.session["admin_authenticated"] = True
         return HTMLResponse(DASHBOARD)
 
-    @router.post("/admin/logout", include_in_schema=False)
+    @router.post("/logout", include_in_schema=False)
     async def logout(request: Request):
         request.session.clear()
         return {"logged_out": True}
 
-    @router.get("/admin/api/overview")
+    @router.get("/api/overview")
     async def overview(request: Request, hours: int = 24):
         _authenticated(request)
         hours = hours if hours in (24, 168, 720) else 24
@@ -160,7 +160,7 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
             "trend": [{"label": x["bucket"].strftime("%H:%M" if hours == 24 else "%m-%d"),
                        "requests": int(x["requests"])} for x in trend]}
 
-    @router.get("/admin/api/keys")
+    @router.get("/api/keys")
     async def list_keys(request: Request):
         _authenticated(request)
         with database.connect() as conn:
@@ -168,7 +168,7 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
                 total_errors,cooldown_until,consecutive_failures FROM api_keys ORDER BY provider,id""").fetchall()
         return {"keys": [dict(x) for x in rows]}
 
-    @router.post("/admin/api/keys")
+    @router.post("/api/keys")
     async def create_key(request: Request, body: ProviderKeyCreate):
         _authenticated(request)
         value = body.key.strip()
@@ -185,7 +185,7 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
                 VALUES(%s,%s,%s,TRUE) RETURNING id""", (body.provider, digest, encrypted)).fetchone()
         return {"id": row["id"], "created": True}
 
-    @router.patch("/admin/api/keys/{key_id}")
+    @router.patch("/api/keys/{key_id}")
     async def update_key(request: Request, key_id: int, body: ProviderKeyUpdate):
         _authenticated(request)
         with database.connect() as conn:
@@ -195,7 +195,7 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
             raise HTTPException(status_code=404, detail="Provider key not found.")
         return {"updated": True, "id": key_id}
 
-    @router.delete("/admin/api/keys/{key_id}")
+    @router.delete("/api/keys/{key_id}")
     async def delete_key(request: Request, key_id: int):
         _authenticated(request)
         with database.connect() as conn:
@@ -204,7 +204,7 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
             raise HTTPException(status_code=404, detail="Provider key not found.")
         return {"deleted": True, "id": key_id}
 
-    @router.post("/admin/api/test")
+    @router.post("/api/test")
     async def test_search(request: Request, body: AdminSearchRequest):
         _authenticated(request)
         started = time.monotonic()
@@ -216,7 +216,7 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    @router.get("/admin/api/reports")
+    @router.get("/api/reports")
     async def reports(request: Request, hours: int = 24):
         _authenticated(request)
         hours = hours if hours in (24, 168, 720) else 24
@@ -243,7 +243,7 @@ def mount_admin(app: FastAPI, pool, cache=None) -> APIRouter | None:
                 "success_rate": round(int(x["success"]) / int(x["requests"]) * 100, 1)} for x in providers],
             "error_types": [{"error_type": x["error_type"], "count": int(x["count"])} for x in errors]}
 
-    @router.get("/admin/api/logs")
+    @router.get("/api/logs")
     async def logs(request: Request, provider: str | None = None, status: str | None = None, limit: int = 100):
         _authenticated(request)
         clauses, params = [], []
