@@ -6,13 +6,13 @@ A free-first, provider-agnostic web search API with pooled provider credentials,
 
 - Unified FastAPI endpoint: `POST /v1/search`.
 - Multiple Tavily and Brave keys, stored encrypted in PostgreSQL and rotated across workers.
-- Admin dashboard at `/`: overview, provider management, online request testing, analytics and request logs.
+- Standalone Next.js admin dashboard: overview, provider management, online request testing, analytics and request logs.
 - Provider keys can be added, enabled, disabled and deleted in the dashboard; raw keys are never shown again.
 - Routing strategies: `free_first`, `paid_first`, `free_only`, `paid_only`.
 - Free fallback adapters: DDGS and optional SearXNG.
 - PostgreSQL stores provider credentials, developer API keys, usage and request logs.
 - Redis provides TTL search caching, request coalescing and atomic rolling-window rate limiting.
-- Docker Compose runs PostgreSQL 16, Redis 7 and the API with persistent volumes.
+- Docker Compose runs PostgreSQL 16, Redis 7, the FastAPI service and the Next.js dashboard with persistent volumes.
 
 > Free metasearch is not guaranteed unlimited. Upstream engines may rate-limit, block automated traffic, change availability or impose terms.
 
@@ -25,7 +25,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Open the admin console at http://localhost:8000/. Sign in with the admin credentials, then open **服务商 & Keys** to add Tavily or Brave API keys. Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
+Open the Next.js admin console at http://localhost:3000/. Sign in with the admin credentials, then open **Provider & Keys** to add Tavily or Brave API keys. The API and Swagger docs remain available at http://localhost:8000/ and http://localhost:8000/docs. Keys are encrypted before being written to PostgreSQL. The same `ADMIN_SECRET_KEY` must be retained for the lifetime of the stored keys; changing it makes existing provider credentials undecryptable.
 
 Check readiness:
 
