@@ -30,3 +30,15 @@ def test_redis_cache_lock_is_exclusive_and_token_safe():
     assert cache.acquire_lock("same-query", "token-c", 10) is False
     cache.release_lock("same-query", "token-a")
     assert cache.acquire_lock("same-query", "token-c", 10) is True
+
+
+def test_redis_rate_limiter_count_uses_same_key_as_consume():
+    client = fakeredis.FakeRedis(decode_responses=True)
+    limiter = RedisRateLimiter(client)
+
+    assert limiter.count(42) == 0
+    assert limiter.consume(42, 3) == 1
+    assert limiter.count(42) == 1
+    assert limiter.consume(42, 3) == 2
+    assert limiter.count(42) == 2
+
