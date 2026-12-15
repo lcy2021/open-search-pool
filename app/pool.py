@@ -51,6 +51,13 @@ class SearchPool:
         """
         now = time.time()
         with database.connect() as conn:
+            # Serialize reservations per provider. A transaction-scoped advisory
+            # lock avoids both empty results from SKIP LOCKED and stale LRU choices
+            # when concurrent SELECT ... FOR UPDATE statements wait on the same row.
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (provider,),
+            )
             reserved = conn.execute(
                 """SELECT id FROM api_keys
                    WHERE provider=%s AND enabled=TRUE AND key_value<>''
