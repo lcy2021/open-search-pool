@@ -68,3 +68,25 @@ async def test_pool_uses_free_provider_without_api_keys(tmp_path, monkeypatch):
     assert status["provider"] == "ddgs"
     assert status["requests"] == 1
     assert status["errors"] == 0
+
+
+def test_sync_preserves_admin_disabled_key(tmp_path, monkeypatch):
+    import hashlib
+
+    from app import database
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "admin-key.db"))
+    monkeypatch.setattr(settings, "tavily_api_keys", "admin-disabled-key")
+    monkeypatch.setattr(settings, "brave_api_keys", "")
+    pool = SearchPool()
+    digest = hashlib.sha256(b"admin-disabled-key").hexdigest()
+
+    with database.connect() as conn:
+        conn.execute(
+            "UPDATE api_keys SET enabled=0 WHERE provider='tavily' AND key_hash=?",
+            (digest,),
+        )
+
+    pool.sync_keys()
+
+    assert pool._keys("tavily") == []
