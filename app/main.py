@@ -24,8 +24,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    description="A unified web search API with pooled API keys and automatic failover.",
-    version="0.1.0",
+    description="A unified web search API with pooled API keys and free metasearch fallback.",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -33,7 +33,7 @@ app = FastAPI(
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     max_results: int = Field(default=5, ge=1, le=20)
-    provider: Literal["auto", "tavily", "brave"] = "auto"
+    provider: Literal["auto", "tavily", "brave", "ddgs", "searxng"] = "auto"
     search_depth: Literal["basic", "advanced"] = "basic"
     use_cache: bool = True
 
@@ -66,7 +66,7 @@ async def search(request: SearchRequest):
         )
     except RuntimeError as exc:
         message = str(exc)
-        status_code = 503 if "No available API keys" in message else 502
+        status_code = 503 if "No available API keys or search providers" in message else 502
         raise HTTPException(status_code=status_code, detail=message) from exc
 
     payload = {
