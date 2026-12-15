@@ -28,7 +28,6 @@ class Settings(BaseSettings):
     auth_failure_cooldown_seconds: int = Field(default=86400, ge=1)
     max_retries_per_provider: int = Field(default=0, ge=0)
     cache_ttl_seconds: int = Field(default=300, ge=0)
-    cache_max_items: int = Field(default=1000, ge=0)
     request_log_retention_days: int = Field(default=30, ge=1, le=3650)
     log_level: str = "INFO"
 
